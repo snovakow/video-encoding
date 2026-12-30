@@ -106,6 +106,12 @@ For another size, change the scale, the level, and the maximum and buffer.
 
 To aim for a file size instead of a quality, give the average bitrate with `-b:v` in place of `-crf`, and encode in two passes.
 
+This joins the picture of one file with the sound of another, without encoding either again:
+
+```sh
+ffmpeg -i video.mp4 -i audio.mp4 -map 0:v -map 1:a -c copy output.mp4
+```
+
 ## Streaming with HLS
 
 HLS cuts a video into short segments and lists them in a playlist. With a playlist for each size, a player can move between sizes as its connection changes.
