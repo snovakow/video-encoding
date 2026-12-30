@@ -837,6 +837,16 @@ if [[ $do_encode = true ]]; then
 	elif [[ "$vcodec" = "libvpx-vp9" ]]; then
 		codecProfile="0" # For HDR, a profile or 2 or 3 is required.
 	fi
+    # Codec parameters are split at colons and have quotes of their own, so a path in them has both escaped
+    paramPath=$(echo "$videoOut" | sed "s/[':]/\\\\&/g")
+
+    # x264 scales one first pass to every size, so they all share a log. It's named here because the log
+    # FFmpeg would name has a number in it, which isn't the same in the second pass for any size but the first.
+    passParam="-x264-params stats=\"${paramPath}/x264_2pass.log\":pass="
+    if [[ "$vcodec" = "libvpx-vp9" ]]; then
+        passParam="-passlogfile \"${videoOut}/ffmpeg2pass\" -pass "
+    fi
+
     command="\"${ffmpeg}\" -i \"${video}\""
     command264_1=$command
     command264_2=$command
@@ -906,7 +916,7 @@ if [[ $do_encode = true ]]; then
 				if [ $crfEn = true ]; then
 		            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} "
 				else
-		            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} -passlogfile \"${videoOut}/ffmpeg2pass\" -pass "
+		            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} ${passParam}"
 				fi				
 	            rateStr="maxrate=${maxrate} bufsize=${bufsize} "
 			fi
@@ -914,7 +924,7 @@ if [[ $do_encode = true ]]; then
 			if [[ "$vcodec" = "libx265" ]]; then
 		        rateParam="-x265-params stats=\"${videoOut}/x265_2pass_${width}x${height}\":pass="
 			else
-		        rateParam="-passlogfile \"${videoOut}/ffmpeg2pass\" -pass "
+		        rateParam=$passParam
 			fi
         fi
 
@@ -977,8 +987,10 @@ if [[ $do_encode = true ]]; then
         if [[ $executeCommands = true ]]; then 
 			if [[ "$vcodec" = "libx265" ]]; then
 				rm "${videoOut}"/x265_2pass_*x*;
+			elif [[ "$vcodec" = "libvpx-vp9" ]]; then
+				rm "${videoOut}"/ffmpeg2pass-*.log
 			else
-				rm "${videoOut}"/*.log "${videoOut}"/*.log.mbtree; 
+				rm -f "${videoOut}"/x264_2pass.log "${videoOut}"/x264_2pass.log.mbtree
 			fi
 		fi
     fi

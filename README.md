@@ -111,8 +111,7 @@ Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator
 
 These are in `hls.sh`:
 
-- Two passes at more than one size stop with an error. One size at a time works, and so does `-crf`.
-- VP9 was never finished, and it fails with `-crf`.
+- VP9 was never finished. It fails with `-crf`, and at more than one size.
 - H.265 was never tested. Its maximum bitrate is 1,000 times too high, which also marks the file with too high a level.
 - The levels for 360° video, and all of the bitrates, assume 30 fps.
 - The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
