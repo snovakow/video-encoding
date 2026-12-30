@@ -110,6 +110,7 @@ display_help() {
     echo "   -tune <value>"
     echo "              Type of input content. Not relevant for VP9."
     echo "              'fastdecode' and 'zerolatency' can be combined with the others using full names and comma separating."
+    echo "              x265 takes one at a time, and has no 'film' or 'stillimage'."
     echo "              Tunings include:"
     echo "                  f | film  (use for high quality movie content; lowers deblocking)"
     echo "                  a | animation  (good for cartoons; uses higher deblocking and more reference frames)"
@@ -296,6 +297,12 @@ done
 
 if [[ $do_encode = false && $do_stream = false && $do_thumbs = false ]]; then
     do_encode=true
+fi
+
+if [[ "$vcodec" = "libx265" && ( $tune = "film" || $tune = "stillimage" || $tune = *,* ) ]]; then
+    echo
+    echo "Invalid tune for x265: $tune"
+    display_help
 fi
 
 if [[ $do_stream = true && "$vcodec" = "libvpx-vp9" ]]; then
@@ -939,32 +946,27 @@ if [[ $do_encode = true ]]; then
             continue
         fi
 
+        codecParam="-profile:v ${codecProfile} -level ${level}"
+        levelStr=" level=${level}"
+        if [[ "$vcodec" = "libx265" ]]; then
+            # H.265 has levels of its own, which x265 works out from the size, the frame rate and the limits it's given.
+            # Apple's players only take H.265 with this tag, and it has a first pass for each size.
+            codecParam="-profile:v ${codecProfile} -tag:v hvc1"
+            levelStr=""
+            passParam="-x265-params stats=\"${paramPath}/x265_2pass_${width}x${height}\":pass="
+        fi
+
+        # FFmpeg takes these in bits per second for both codecs, where x265's own parameters are in kilobits
         rateStr=""
         rateParam=""
         if [ $bufsizeDo = true ]; then
             maxrate=$[$res_rate*$maxrateScale]
             bufsize=$[$res_rate*$bufsizeScale]
-			if [[ "$vcodec" = "libx265" ]]; then
-				if [ $crfEn = true ]; then
-		            rateParam="-x265-params vbv-maxrate=${maxrate}:vbv-bufsize=${bufsize} "
-				else
-		            rateParam="-x265-params vbv-maxrate=${maxrate}:vbv-bufsize=${bufsize}:stats=\"${videoOut}/x265_2pass_${width}x${height}\":pass="
-				fi
-	            rateStr="maxrate=${maxrate}k bufsize=${bufsize}k "
-			else
-				if [ $crfEn = true ]; then
-		            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} "
-				else
-		            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} ${passParam}"
-				fi				
-	            rateStr="maxrate=${maxrate} bufsize=${bufsize} "
-			fi
-		elif [ $crfEn = false ]; then
-			if [[ "$vcodec" = "libx265" ]]; then
-		        rateParam="-x265-params stats=\"${videoOut}/x265_2pass_${width}x${height}\":pass="
-			else
-		        rateParam=$passParam
-			fi
+            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} "
+            rateStr="maxrate=${maxrate} bufsize=${bufsize} "
+        fi
+        if [ $crfEn = false ]; then
+            rateParam="${rateParam}${passParam}"
         fi
 
 		presetFlag="-preset $preset "
@@ -975,17 +977,17 @@ if [[ $do_encode = true ]]; then
 
         if [[ $crfEn = false ]]; then
             bitrate=$[$res_rate*$bitrateScale]
-            echo $width "x" $height": bitrate=$bitrate ${rateStr}audio=${bitrateAudio}k level=${level}"
+            echo $width "x" $height": bitrate=$bitrate ${rateStr}audio=${bitrateAudio}k${levelStr}"
             command="-y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart ${forceKeyFrames}${filter}"
-            command="$command -pix_fmt yuv420p -c:v ${vcodec} -profile:v ${codecProfile} -level ${level} -b:v ${bitrate}"
+            command="$command -pix_fmt yuv420p -c:v ${vcodec} ${codecParam} -b:v ${bitrate}"
             if [[ "$vcodec" = "libx265" ]] || (( i == (dataLength-1)/2 )); then
               command264_1="$command264_1 $command -an -f mp4 ${rateParam}1 -hide_banner /dev/null"
             fi
             command264_2="$command264_2 $command -c:a ${acodec} -b:a ${bitrateAudio}k ${rateParam}2 -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
         else
-            echo $width "x" $height": ${rateStr}audio=${bitrateAudio}k level=${level}"
+            echo $width "x" $height": ${rateStr}audio=${bitrateAudio}k${levelStr}"
             command="$command -y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart"
-            command="$command ${forceKeyFrames}${rateParam}-profile:v ${codecProfile} -level ${level}"
+            command="$command ${forceKeyFrames}${rateParam}${codecParam}"
             command="$command ${filter} -c:a ${acodec} -b:a ${bitrateAudio}k -pix_fmt yuv420p -c:v ${vcodec} -crf $crf -hide_banner"
             command="$command \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
         fi

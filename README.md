@@ -33,7 +33,8 @@ The settings cover three kinds of video:
 # A set quality rather than a set bitrate
 ./hls.sh -i input.mp4 -o output -crf 20
 
-# VP9 at a set quality
+# H.265 or VP9, at a set quality
+./hls.sh -i input.mp4 -o output -codec x265 -crf 28
 ./hls.sh -i input.mp4 -o output -codec vp9 -crf 31
 
 # 360° mono at five widths from 960 to 4096, packaged for HLS
@@ -47,7 +48,10 @@ Add `-log` to print the commands without running them. `./hls.sh -h` lists every
 
 `-b` sets the bitrate as a multiple of width × height, in whole numbers or a fraction. It is 1000/450 unless you change it, which is 2.22.
 
-VP9 needs only about 50 to 75% of the bitrate H.264 does, so it's worth lowering: `-b 3/2` is about two thirds of the usual. With `-crf`, which goes from 0 to 63 for VP9 and is most useful from 15 to 35, `-b` is the most the video may average, and `-b 0` sets no limit. VP9 goes into WebM files with Opus sound, and Apple's tools can't package those for HLS.
+H.265 and VP9 need only about 50 to 75% of the bitrate H.264 does, so it's worth lowering for them: `-b 3/2` is about two thirds of the usual.
+
+- **H.265** goes into MP4 files, with the tag that Safari and QuickTime need to play it. x265's own default for `-crf` is 28.
+- **VP9** goes into WebM files with Opus sound, and Apple's tools can't package those for HLS. Its `-crf` goes from 0 to 63 and is most useful from 15 to 35. With it, `-b` is the most the video may average, and `-b 0` sets no limit.
 
 ## Using encoding.html
 
@@ -118,11 +122,10 @@ Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator
 
 These are in `hls.sh`:
 
-- H.265 was never tested. Its maximum bitrate is 1,000 times too high, which also marks the file with too high a level.
 - The levels for 360° video, and all of the bitrates, assume 30 fps.
 - The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
 
 ## Requirements
 
-- **FFmpeg**, built with x264, and with libvpx and libopus for VP9. On a Mac, [MacPorts](https://www.macports.org) installs it with all of them: `sudo port install ffmpeg`.
+- **FFmpeg**, built with x264, with x265 for H.265, and with libvpx and libopus for VP9. On a Mac, [MacPorts](https://www.macports.org) installs it with all of them: `sudo port install ffmpeg`.
 - **Apple's HTTP Live Streaming tools**, for the streaming step only. They come from [Apple's developer site](https://developer.apple.com/streaming/), and the current release needs macOS 26 or later.
