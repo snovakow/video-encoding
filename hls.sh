@@ -79,18 +79,18 @@ display_help() {
     echo "                      Lossless: 0"
     echo "                      Visually Lossless: 17-18"
     echo "   -b | --bitrate <number>"
-    echo "              Bitrate, multiple of width x height."
+    echo "              Bitrate, multiple of width x height x fps/30."
     echo "              Not relevant for crf encoding, unless VP9 encoding, or as a baseline for default bufsize or maxrate."
     echo "              With VP9 CRF encoding, it sets the max rate, '0' sets no max rate."
     echo "              Default: 2.22 (1000/450)"
     echo "   -bs | --bufsize <number>"
-    echo "              Buffer size, multiple of width x height."
+    echo "              Buffer size, multiple of width x height x fps/30."
     echo "              Not relevant for VP9 CRF encoding."
     echo "              Use 'x' to not set a bufsize."
     echo "              Recommended: 1-2s"
     echo "              Default: 2s (With default bitrate, 1000/225=4.44)"
     echo "   -bx | --maxrate <number>"
-    echo "              Maximum bitrate, multiple of width x height."
+    echo "              Maximum bitrate, multiple of width x height x fps/30."
     echo "              Only relevant with bufsize."
     echo "              Not relevant for VP9 CRF encoding."
     echo "              Recommended 110-150% of bitrate, 200% is acceptable."
@@ -128,7 +128,7 @@ display_help() {
     echo "   -key | --key-frames <number>"
     echo "              FFmpeg force_key_frames in seconds (default: 2). For HLS, needs to be a factor of 6: 6, 3, 2, 1."
     echo "   -fps <number>"
-    echo "              Frame rate."
+    echo "              Frame rate, as a number or as n/d (default: the input's)."
     echo "   -time <number>"
     echo "              Encode time in seconds."
     echo
@@ -363,33 +363,33 @@ if [[ $do_encode = true ]]; then
         if((den==1)); then amount=$num; else amount="scale, scale = ${bitrateScale} = ${float_bitrateScale}"; fi
         if [[ $bufsizeScale != "x" || "$vcodec" = "libvpx-vp9" ]]; then
             if [[ $crfEn = true ]]; then
-                echo "bitrate = W x H x ${amount} (default, ${crfNote})"
+                echo "bitrate = W x H x fps/30 x ${amount} (default, ${crfNote})"
             else
-                echo "bitrate = W x H x ${amount} (default)"
+                echo "bitrate = W x H x fps/30 x ${amount} (default)"
             fi
         fi
     else
         lib_div_parse float_bitrateScale $bitrateScale num den
         if((den==1)); then amount=$num; else amount="scale, scale = ${bitrateScale} = ${float_bitrateScale}"; fi
         if [[ $crfEn = true ]]; then
-            echo "bitrate = W x H x ${amount} (${crfNote})"
+            echo "bitrate = W x H x fps/30 x ${amount} (${crfNote})"
         else
-            echo "bitrate = W x H x "$amount
+            echo "bitrate = W x H x fps/30 x "$amount
         fi
     fi
     if [[ $bufsizeScale != "x" ]]; then
         if [[ -z $maxrateScale ]]; then
             maxrateScale=3*${bitrateScale}/2
-            echo "maxrate = W x H x scale, scale = ${maxrateScale} = "$(mul 1.5 $float_bitrateScale)" (default)"
+            echo "maxrate = W x H x fps/30 x scale, scale = ${maxrateScale} = "$(mul 1.5 $float_bitrateScale)" (default)"
         else
             lib_div_parse float_maxrateScale $maxrateScale num den
             if((den==1)); then amount=$num; else amount="scale, scale = ${maxrateScale} = ${float_maxrateScale}"; fi
-            echo "maxrate = W x H x "$amount
+            echo "maxrate = W x H x fps/30 x "$amount
         fi
     fi
     if [[ -z $bufsizeScale ]]; then
         bufsizeScale=2*${bitrateScale}
-        echo "bufsize = W x H x scale, scale = ${bufsizeScale} = "$(mul 2 $float_bitrateScale)" (default)"
+        echo "bufsize = W x H x fps/30 x scale, scale = ${bufsizeScale} = "$(mul 2 $float_bitrateScale)" (default)"
     else
         if [[ $bufsizeScale = "x" ]]; then
             bufsizeDo=false
@@ -397,7 +397,7 @@ if [[ $do_encode = true ]]; then
         else
             lib_div_parse float_bufsizeScale $bufsizeScale num den
             if((den==1)); then amount=$num; else amount="scale, scale = ${bufsizeScale} = ${float_bufsizeScale}"; fi
-            echo "bufsize = W x H x "$amount
+            echo "bufsize = W x H x fps/30 x "$amount
         fi
     fi
 fi
@@ -539,6 +539,29 @@ rates=(
 800000
 )
 
+buffers=(
+175
+350
+500
+1000
+2000
+2000
+4000
+4000
+10000
+14000
+20000
+25000
+62500
+62500
+135000
+240000
+240000
+240000
+480000
+800000
+)
+
 declare -a levelsAll
 levelLength=${#levels[@]}
 
@@ -570,29 +593,21 @@ function findLevelForRes { # width, height
     echo $leveli
 }
 
-function findLevel { # rate, opt_maxLevel
-    local rate=$1
-    local maxLevel
-    if [ $# -ge 2 ]; then
-        maxLevel=$2
-    else
-        maxLevel=$levelLength
-    fi
-
-    local found=false
-    local leveli
-    for (( i=maxLevel-1; i>=0; i-- )); do
-        level=(${levelsAll[i]})
-        if (( ${level[$LEVEL_RATE]}<rate )); then
-            found=true
-            leveli=${levels[i+1]}
+# The lowest level with room for the frame, at its frame rate, and for the bitrate and buffer, in bits.
+# Neither side of a frame may pass the square root of 8 times the size, and High profile has 1.25 times the
+# bitrates and buffers of the tables.
+function findLevel { # width, height, bitrate, buffer
+    local across=$((($1+15)/16))
+    local down=$((($2+15)/16))
+    local blocks=$((across*down))
+    local i
+    for (( i=0; i<levelLength-1; i++ )); do
+        if (( blocks<=sizes[i] && across*across<=8*sizes[i] && down*down<=8*sizes[i] &&
+              blocks*fps_num<=speeds[i]*fps_den && $3<=rates[i]*1250 && $4<=buffers[i]*1250 )); then
             break
         fi
     done
-    if [[ $found = false ]]; then
-        leveli=${levels[maxLevel]}
-    fi
-    echo $leveli
+    echo ${levels[i]}
 }
 
 function calcBlocks { # level, fpsn, fpsd
@@ -708,7 +723,16 @@ if [[ $do_encode = true ]]; then
     if [[ -z $frameRateVal ]]; then 
         frameRateVal=$("$ffprobe" -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$video")
     fi
+    if [[ ! $frameRateVal =~ ^[1-9][0-9]*(\.[0-9]+)?(/[1-9][0-9]*)?$ ]]; then
+        echo
+        echo "Invalid frame rate: \"${frameRateVal}\". Set it with -fps."
+        display_help
+    fi
     lib_div_parse float_fps $frameRateVal fps_num fps_den
+    if [[ $fps_num = *.* ]]; then
+        fps_num=$(round $(mul $fps_num 1000))
+        fps_den=$((fps_den*1000))
+    fi
 fi
 
 in_width=0
@@ -844,8 +868,6 @@ if [[ $do_encode = true ]]; then
     #     echo "---"
 	# done
 
-	# echo $(findLevel 16000000 17)
-
     # limits=(9 11 15 17);
     # limitLabels=("1K" "2K" "4K" "8K");
 
@@ -871,38 +893,6 @@ if [[ $do_encode = true ]]; then
     for (( i=0; i<dataLength; i++ )); do
         width=${widths[$i]}
         height=${heights[$i]}
-        level="6.0"
-        if [[ $aspectMode = $AR_STEREO ]]; then
-            if (( width <= 586 )); then
-                level="3.0";
-            elif (( width <= 960 )); then
-                level="3.1";
-            elif (( width <= 1448 )); then
-                level="4.0";
-            elif (( width <= 2242 )); then
-                level="5.0";
-            elif (( width <= 2896 )); then
-                level="5.1";
-            elif (( width <= 3072 )); then
-                level="5.2";
-            fi
-        elif [[ $aspectMode = $AR_SAME ]]; then
-	        level=$(findLevelForRes $width $height)
-		else
-            if (( width <= 828 )); then
-                level="3.0";
-            elif (( width <= 1356 )); then
-                level="3.1";
-            elif (( width <= 2048 )); then
-                level="4.0";
-            elif (( width <= 3172 )); then
-                level="5.0";
-            elif (( width <= 4096 )); then
-                level="5.1";
-            elif (( width <= 4344 )); then
-                level="5.2";
-            fi
-        fi
 
         bitrateAudio=128
         if (( width*height <= 1920*960 )); then bitrateAudio=96; fi
@@ -916,14 +906,14 @@ if [[ $do_encode = true ]]; then
         filter="${cropFilter}scale=${width}:${height}:flags=lanczos,setsar=1/1"
         filter="-filter:v \"${filter}\""
 
-        res_rate=$[$width*$height]
+        res_rate=$((width*height*fps_num/fps_den/30))
+        bitrate=$[$res_rate*$bitrateScale]
 
         if [[ "$vcodec" = "libvpx-vp9" ]]; then
             # VP9 takes two passes for a crf as well as for a bitrate, as libvpx only has all its means to quality in two.
             # These are Google's settings for video on demand: a first pass for each size, at speed 4, then a second at 1,
             # or at 2 from 720 lines up, at least half the bitrate throughout, and a keyframe every 240 frames at most.
-            # The level is H.264's and VP9 has its own, so libvpx is left to work that out.
-            bitrate=$[$res_rate*$bitrateScale]
+            # VP9 has levels of its own, and libvpx is left to work that out.
             rateParam="-b:v ${bitrate}"
             if [[ $crfEn = true ]]; then
                 rateParam="-crf ${crf} ${rateParam}"
@@ -946,24 +936,34 @@ if [[ $do_encode = true ]]; then
             continue
         fi
 
-        codecParam="-profile:v ${codecProfile} -level ${level}"
-        levelStr=" level=${level}"
+        # FFmpeg takes these in bits per second for both codecs, where x265's own parameters are in kilobits
+        rateStr=""
+        rateParam=""
+        maxrate=0
+        bufsize=0
+        if [ $bufsizeDo = true ]; then
+            maxrate=$[$res_rate*$maxrateScale]
+            bufsize=$[$res_rate*$bufsizeScale]
+            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} "
+            rateStr="maxrate=${maxrate} bufsize=${bufsize} "
+        elif [ $crfEn = false ]; then
+            maxrate=$bitrate
+        fi
+
         if [[ "$vcodec" = "libx265" ]]; then
             # H.265 has levels of its own, which x265 works out from the size, the frame rate and the limits it's given.
             # Apple's players only take H.265 with this tag, and it has a first pass for each size.
             codecParam="-profile:v ${codecProfile} -tag:v hvc1"
             levelStr=""
             passParam="-x265-params stats=\"${paramPath}/x265_2pass_${width}x${height}\":pass="
-        fi
-
-        # FFmpeg takes these in bits per second for both codecs, where x265's own parameters are in kilobits
-        rateStr=""
-        rateParam=""
-        if [ $bufsizeDo = true ]; then
-            maxrate=$[$res_rate*$maxrateScale]
-            bufsize=$[$res_rate*$bufsizeScale]
-            rateParam="-maxrate ${maxrate} -bufsize ${bufsize} "
-            rateStr="maxrate=${maxrate} bufsize=${bufsize} "
+        else
+            if [[ $aspectMode = $AR_SAME ]]; then
+                level=$(findLevelForRes $width $height)
+            else
+                level=$(findLevel $width $height $maxrate $bufsize)
+            fi
+            codecParam="-profile:v ${codecProfile} -level ${level}"
+            levelStr=" level=${level}"
         fi
         if [ $crfEn = false ]; then
             rateParam="${rateParam}${passParam}"
@@ -976,7 +976,6 @@ if [[ $do_encode = true ]]; then
 		fi
 
         if [[ $crfEn = false ]]; then
-            bitrate=$[$res_rate*$bitrateScale]
             echo $width "x" $height": bitrate=$bitrate ${rateStr}audio=${bitrateAudio}k${levelStr}"
             command="-y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart ${forceKeyFrames}${filter}"
             command="$command -pix_fmt yuv420p -c:v ${vcodec} ${codecParam} -b:v ${bitrate}"

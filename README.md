@@ -46,7 +46,7 @@ The settings cover three kinds of video:
 
 Add `-log` to print the commands without running them. `./hls.sh -h` lists every option.
 
-`-b` sets the bitrate as a multiple of width × height, in whole numbers or a fraction. It is 1000/450 unless you change it, which is 2.22.
+`-b` sets the bitrate as a multiple of width × height at 30 fps, in whole numbers or a fraction, and it scales with the frame rate from there. It is 1000/450 unless you change it, which is 2.22.
 
 H.265 and VP9 need only about 50 to 75% of the bitrate H.264 does, so it's worth lowering for them: `-b 3/2` is about two thirds of the usual.
 
@@ -77,9 +77,9 @@ An H.264 level caps a video's frame size, the pixels it decodes per second and i
 | 360° stereo | 2048 × 2048 | 5.0 | 5.1 | 9.3 Mbit/s |
 | 360° stereo | 2896 × 2896 | 5.1 | 5.2 | 18.6 Mbit/s |
 
-The levels follow the limits in the H.264 standard, which Wikipedia lists under [Levels](https://en.wikipedia.org/wiki/Advanced_Video_Coding#Levels). The bitrates follow three rules, for video at 30 fps:
+The levels follow the limits in the H.264 standard, which Wikipedia lists under [Levels](https://en.wikipedia.org/wiki/Advanced_Video_Coding#Levels). The bitrates follow three rules:
 
-- **Average:** width × height × 2.22 bits per second (exactly, 1000 ÷ 450).
+- **Average:** width × height × 2.22 bits per second at 30 fps (exactly, 1000 ÷ 450), and in proportion at other frame rates, so twice that at 60 fps.
 - **Maximum:** 1.5 times the average.
 - **Buffer:** twice the average, which is two seconds of video.
 
@@ -122,7 +122,6 @@ Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator
 
 These are in `hls.sh`:
 
-- The levels for 360° video, and all of the bitrates, assume 30 fps.
 - The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
 
 ## Requirements
