@@ -118,10 +118,6 @@ The segments here are 6 seconds long and each one starts on a keyframe, so the t
 
 Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator` writes the playlist that ties the sizes together.
 
-## Known issues
-
-- `hls.sh` encodes a size twice, into the same file, when the source is as wide as one of the sizes and narrower than the next, which ruins the file. `-full` can also stop with an error.
-
 ## Requirements
 
 - **FFmpeg**, built with x264, with x265 for H.265, and with libvpx and libopus for VP9. On a Mac, [MacPorts](https://www.macports.org) installs it with all of them: `sudo port install ffmpeg`.

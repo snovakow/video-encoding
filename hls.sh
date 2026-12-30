@@ -635,7 +635,7 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 				widths[$i]=$width
 				heights[$i]=$in_height
 			else
-				dataLength=$((i+1))
+				dataLength=$i
 				break
 			fi
 			prevHeight=$in_height
@@ -645,7 +645,7 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 					width=$in_width
 					widths[$i]=$width
 				else
-					dataLength=$((i+1))
+					dataLength=$i
 					break
 				fi
 				widths[$i]=$in_width
@@ -704,6 +704,18 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 		prevWidth=$width
 
 	done
+
+	# The source's own size can come up beside the same size from the list, and two encodes can't share a file
+	sizeCount=0
+	for (( i=0; i<dataLength; i++ )); do
+		for (( j=0; j<sizeCount; j++ )); do
+			if (( widths[j]==widths[i] && heights[j]==heights[i] )); then continue 2; fi
+		done
+		widths[$sizeCount]=${widths[$i]}
+		heights[$sizeCount]=${heights[$i]}
+		sizeCount=$((sizeCount+1))
+	done
+	dataLength=$sizeCount
 
 	#     if [[ $aspectMode = $AR_STEREO ]]; then
 	#         in_width=$[in_width/16*16] # Multiples of 16 should produce better encodes, and avoids Android issues with stereo videos
