@@ -1,2 +1,123 @@
-# video-encoding
-FFmpeg scripts and H.264 level and bitrate settings for encoding and streaming standard, 360° mono and 360° stereo video
+# Video Encoding
+
+**Bash + FFmpeg + Apple's HLS tools**
+
+FFmpeg scripts and H.264 level and bitrate settings for encoding and streaming standard, 360° mono and 360° stereo video.
+
+The settings cover three kinds of video:
+
+- **Standard** video keeps the shape of its source, such as 16:9.
+- **360° mono** is one view of the whole surroundings, twice as wide as it is high.
+- **360° stereo** is two of those views, one for each eye, stacked top and bottom to make a square frame.
+
+| File | What it does |
+|---|---|
+| `hls.sh` | Encodes a video to one or more sizes with FFmpeg, makes thumbnails for seeking, and packages the result as an HLS stream |
+| `encoding.html` | A calculator for the browser: the largest frame an H.264 level allows for a frame rate and shape, with a bitrate to suit |
+| `lib.sh` | The arithmetic `hls.sh` uses |
+
+## Using hls.sh
+
+`hls.sh` expects 360° mono video unless it is told otherwise. Without `-crf` it encodes in two passes to an average bitrate.
+
+```sh
+# 360° mono, at the default widths of 2048 and 4096
+./hls.sh -i input.mp4 -o output
+
+# 360° stereo, at the default widths of 1440 and 2896
+./hls.sh -i input.mp4 -o output -aspect stereo
+
+# Standard video, in its own shape, at widths of 1280 and 1920
+./hls.sh -i input.mp4 -o output -aspect same -r "1280 1920"
+
+# A set quality rather than a set bitrate
+./hls.sh -i input.mp4 -o output -crf 20
+
+# 360° mono at five widths from 960 to 4096, packaged for HLS
+./hls.sh -i input.mp4 -o output -e -hls -hls-o stream
+
+# Thumbnails for seeking, one for every 5 seconds
+./hls.sh -i input.mp4 -o output -thumbs
+```
+
+Add `-log` to print the commands without running them. `./hls.sh -h` lists every option.
+
+## Using encoding.html
+
+Open `encoding.html` in a browser. It gives a 2K and a 4K frame for 360° video at the frame rate you choose, with the level and bitrate for each. Add `?dev` to the address for every option: other shapes and frame rates, from 1K to 8K, and a list of what every level allows.
+
+## Sizes, levels and bitrates
+
+An H.264 level caps a video's frame size, the pixels it decodes per second and its bitrate. Players go by it. A video marked too low can stutter or fail on a device that trusted the level, and one marked too high can be refused by a device that could have played it. The right level is the lowest one the video fits.
+
+| Kind | Size | Level up to 30 fps | Level at 60 fps | Average bitrate at 30 fps |
+|---|---|---|---|---|
+| Standard | 1280 × 720 | 3.1 | 3.2 | 2.0 Mbit/s |
+| Standard | 1920 × 1080 | 4.0 | 4.2 | 4.6 Mbit/s |
+| Standard | 3840 × 2160 | 5.1 | 5.2 | 18.4 Mbit/s |
+| 360° mono | 960 × 480 | 3.1 | 3.1 | 1.0 Mbit/s |
+| 360° mono | 1344 × 672 | 3.1 | 3.2 | 2.0 Mbit/s |
+| 360° mono | 2048 × 1024 | 4.0 | 4.2 | 4.7 Mbit/s |
+| 360° mono | 2880 × 1440 | 5.0 | 5.1 | 9.2 Mbit/s |
+| 360° mono | 4096 × 2048 | 5.1 | 5.2 | 18.6 Mbit/s |
+| 360° stereo | 672 × 672 | 3.1 | 3.1 | 1.0 Mbit/s |
+| 360° stereo | 960 × 960 | 3.1 | 3.2 | 2.0 Mbit/s |
+| 360° stereo | 1440 × 1440 | 4.0 | 4.2 | 4.6 Mbit/s |
+| 360° stereo | 2048 × 2048 | 5.0 | 5.1 | 9.3 Mbit/s |
+| 360° stereo | 2896 × 2896 | 5.1 | 5.2 | 18.6 Mbit/s |
+
+The levels follow the limits in the H.264 standard, which Wikipedia lists under [Levels](https://en.wikipedia.org/wiki/Advanced_Video_Coding#Levels). The bitrates follow three rules, for video at 30 fps:
+
+- **Average:** width × height × 2.22 bits per second (exactly, 1000 ÷ 450).
+- **Maximum:** 1.5 times the average.
+- **Buffer:** twice the average, which is two seconds of video.
+
+Each 360° size has about twice the pixels of the one before it, so a stream can move between them without a big jump in quality. The heights for stereo are multiples of 16, because other heights can cause trouble on Android.
+
+## Encoding with FFmpeg
+
+This makes a 1080p H.264 file from a source of up to 30 fps:
+
+```sh
+ffmpeg -i input.mp4 \
+  -filter:v "scale=1920:1080:flags=lanczos,setsar=1/1" \
+  -c:v libx264 -preset faster -profile:v high -level 4.0 -pix_fmt yuv420p \
+  -crf 23 -maxrate 6912000 -bufsize 9216000 \
+  -c:a aac -b:a 128k -movflags faststart output.mp4
+```
+
+For another size, change the scale, the level, and the maximum and buffer.
+
+- **`-crf`** sets the quality, and lower is better. x264's default is 23, 17 to 28 is the useful range, and 17 or 18 looks the same as the source or close to it. Going up by 6 roughly halves the bitrate, and going down by 6 doubles it.
+- **`-maxrate`** and **`-bufsize`** are the maximum and the buffer. They hold the bitrate down in busy scenes, so that a stream stays within what a connection can carry.
+- **`-preset`** trades encoding time for file size. `faster` encodes quickly at good quality. Slower presets make smaller files at the same quality, with less to gain at each step.
+- **`-movflags faststart`** puts the file's index at the front, so that it can start playing before it has all downloaded.
+
+To aim for a file size instead of a quality, give the average bitrate with `-b:v` in place of `-crf`, and encode in two passes.
+
+## Streaming with HLS
+
+HLS cuts a video into short segments and lists them in a playlist. With a playlist for each size, a player can move between sizes as its connection changes.
+
+The segments here are 6 seconds long and each one starts on a keyframe, so the time between keyframes has to divide evenly into 6: every 1, 2, 3 or 6 seconds. Added to the command above, before the output file, this sets one every 2 seconds:
+
+```sh
+-force_key_frames "expr:gte(t,n_forced*2)"
+```
+
+Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator` writes the playlist that ties the sizes together.
+
+## Known issues
+
+These are in `hls.sh`:
+
+- Two passes at more than one size stop with an error. One size at a time works, and so does `-crf`.
+- VP9 was never finished, and it fails with `-crf`.
+- H.265 was never tested. Its maximum bitrate is 1,000 times too high, which also marks the file with too high a level.
+- The levels for 360° video, and all of the bitrates, assume 30 fps.
+- The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
+
+## Requirements
+
+- **FFmpeg**, built with x264. On a Mac, [MacPorts](https://www.macports.org) installs it with `sudo port install ffmpeg`.
+- **Apple's HTTP Live Streaming tools**, for the streaming step only. They come from [Apple's developer site](https://developer.apple.com/streaming/), and the current release needs macOS 26 or later.

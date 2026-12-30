@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<title>Encoding</title>
+</head>
+
+<body>
+	<script type='text/javascript'>
+
+		let dev = (window.location.search === '?dev')
+
+		let levels = [
+			'1',
+			'1b',
+			'1.1',
+			'1.2',
+			'1.3',
+			'2',
+			'2.1',
+			'2.2',
+			'3',
+			'3.1',
+			'3.2',
+			'4',
+			'4.1',
+			'4.2',
+			'5',
+			'5.1',
+			'5.2',
+			'6',
+			'6.1',
+			'6.2'
+		]
+
+		let speeds = [
+			1485,
+			1485,
+			3000,
+			6000,
+			11880,
+			11880,
+			19800,
+			20250,
+			40500,
+			108000,
+			216000,
+			245760,
+			245760,
+			522240,
+			589824,
+			983040,
+			2073600,
+			4177920,
+			8355840,
+			16711680
+		]
+
+		let sizes = [
+			99,
+			99,
+			396,
+			396,
+			396,
+			396,
+			792,
+			1620,
+			1620,
+			3600,
+			5120,
+			8192,
+			8192,
+			8704,
+			22080,
+			36864,
+			36864,
+			139264,
+			139264,
+			139264
+		]
+
+		let rates = [
+			64,
+			128,
+			192,
+			384,
+			768,
+			2000,
+			4000,
+			4000,
+			10000,
+			14000,
+			20000,
+			20000,
+			50000,
+			50000,
+			135000,
+			240000,
+			240000,
+			240000,
+			480000,
+			800000
+		]
+
+		let calcBlocks = function (level, fpsn, fpsd) {
+			let speed = speeds[level]
+			let blocksPerFrame = speed * fpsd / fpsn
+			return Math.min(blocksPerFrame, sizes[level])
+		}
+
+		let findAspectRes = function (dimIn, armul, ardiv) {
+			let dimOut = 0
+			for (dimIn = Math.floor(dimIn); dimIn >= 0; dimIn--) {
+				dimOut = dimIn * armul / ardiv
+				if (dimOut === Math.floor(dimOut)) break
+			}
+			return {
+				in: dimIn,
+				out: dimOut
+			}
+		}
+		let calc = function (blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, resLimit) {
+			let w, h
+			let ar = arn / ard
+
+			if (resLimit) {
+				if (x16 === 0) resLimit /= 2; else if (x16 === 1) resLimit /= 16
+			}
+			if (arn <= ard) {
+				w = Math.sqrt(blocksPerFrame * ar)
+				if (x16 === 0) w *= 8; else if (x16 === 2) w *= 16;
+				({ in: w, out: h } = findAspectRes(w, ard, arn))
+				if (resLimit && h > resLimit) {
+					w = resLimit * arn / ard;
+					({ in: w, out: h } = findAspectRes(w, ard, arn))
+				}
+			} else {
+				h = Math.sqrt(blocksPerFrame / ar)
+				if (x16 === 0) h *= 8; else if (x16 === 2) h *= 16;
+				({ in: h, out: w } = findAspectRes(h, arn, ard))
+				if (resLimit && w > resLimit) {
+					h = resLimit * ard / arn;
+					({ in: h, out: w } = findAspectRes(h, arn, ard))
+				}
+			}
+
+			if (x16 === 0) {
+				w *= 2
+				h *= 2
+			} else if (x16 === 1) {
+				w *= 16
+				h *= 16
+			} else if (x16 === 2) {
+				w = Math.floor(w / 16) * 16
+				h = Math.floor(h / 16) * 16
+			}
+
+			let rate = w * h * 2 * 1000 * (fpsn / fpsd) / 30
+			let max = rate / 600
+			let buf = rate / 450
+			rate /= 900
+
+			rate = Math.min(rate, rateLimit)
+			max = Math.min(max, rateLimit)
+			buf = Math.min(buf, rateLimit)
+
+			let result = {}
+			result.width = w
+			result.height = h
+			result.blocksPerFrame = blocksPerFrame
+			result.rateLimit = rateLimit
+			result.rate = rate
+			result.max = max
+			result.buf = buf
+			return result
+		}
+
+		let ladder = function (ar, requested) {
+			let prev = 0
+			for (let i = 0; i < requested.length; i++) {
+				let w = requested[i]
+				let h = w / ar
+				document.write('<b>' + w + ' x ' + h + '</b>')
+
+				let prevCur = w * h
+				if (prev) {
+					document.write('> ' + Math.round(prevCur / prev * 10) / 10)
+				}
+				prev = prevCur
+
+				document.write('<br/>')
+			}
+			document.write('<br/>')
+		}
+
+		// document.write("Source: https://en.wikipedia.org/wiki/H.264/MPEG-4_AVC");
+		// document.write('<br/><br/>');
+
+		// 1.8 - 2.3 is desired
+		// ladder(2, [256, 384, 576, 864, 1280, 1920, 2880, 4096, 6144, 8444]);
+		// ladder(2, [256, 384, 576, 864, 1280, 1920]);
+		// ladder(2, [240, 320, 480, 640, 960, 1280, 1920]);
+		// ladder(2, [1920, 2880, 4096]);
+		// ladder(2, [1920, 2560, 3840]);
+		// ladder(2, [1920, 2880, 3840]);
+		// ladder(2, [4096, 6144, 8444]);
+		// ladder(2, [960, 1344, 2048, 2880, 4096]);
+		// ladder(1, [672, 960, 1440, 2048, 2896]);
+
+		let getter = {}
+
+		let addInContainer = function () {
+			let container = document.createElement('div')
+			for (let i = 0, len = arguments.length; i < len; i++) {
+				let arg = arguments[i]
+				container.appendChild(arg)
+			}
+			container.style.paddingTop = 8 + 'px'
+			document.body.appendChild(container)
+			return container
+		}
+
+		let makeText = function (text) {
+			return document.createTextNode(text)
+		}
+
+		let createTextInput = function (id, size, value) {
+			let input = document.createElement('input')
+			input.setAttribute('type', 'text')
+			input.setAttribute('id', id)
+			input.setAttribute('size', size)
+			if (value !== undefined) input.setAttribute('value', value)
+
+			getter[id] = function () {
+				return input.value
+			}
+			return input
+		}
+
+		let createSelectInput = function (id, initial, options) {
+			let select = document.createElement('select')
+			select.setAttribute('id', id)
+
+			for (let i = 0, len = options.length; i < len; i++) {
+				let name = options[i]
+				let option = document.createElement('option')
+				option.setAttribute('value', i)
+				option.textContent = name
+				if (i === initial) option.setAttribute('selected', '')
+				select.appendChild(option)
+			}
+			getter[id] = function () {
+				return parseInt(select.options[select.selectedIndex].value)
+			}
+			return select
+		}
+
+		let createCheckInput = function (id, checked) {
+			let input = document.createElement('input')
+			input.setAttribute('type', 'checkbox')
+			input.setAttribute('id', id)
+			if (checked) input.setAttribute('checked', '')
+
+			getter[id] = function () {
+				return input.checked
+			}
+			return input
+		}
+
+		let input_fpsn = createTextInput('input_fpsn', 5)
+		input_fpsn.style.textAlign = 'right'
+		let input_fpsd = createTextInput('input_fpsd', 4)
+		if (dev) {
+			let input_fps = createSelectInput('input_fps', 4, ['Custom', '23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
+			addInContainer(makeText('FPS '), input_fps, input_fpsn, makeText('/'), input_fpsd)
+			input_fps.onchange = function () {
+				let sel = getter.input_fps()
+				if (sel === 0) {
+					input_fpsn.disabled = false
+					input_fpsd.disabled = false
+				} else {
+					input_fpsn.disabled = true
+					input_fpsd.disabled = true
+				}
+				switch (sel) {
+					case 0: input_fpsn.value = ''; input_fpsd.value = ''; break
+					case 1: input_fpsn.value = 24000; input_fpsd.value = 1001; break
+					case 2: input_fpsn.value = 24; input_fpsd.value = 1; break
+					case 3: input_fpsn.value = 25; input_fpsd.value = 1; break
+					case 4: input_fpsn.value = 30000; input_fpsd.value = 1001; break
+					case 5: input_fpsn.value = 30; input_fpsd.value = 1; break
+					case 6: input_fpsn.value = 48; input_fpsd.value = 1; break
+					case 7: input_fpsn.value = 50; input_fpsd.value = 1; break
+					case 8: input_fpsn.value = 60000; input_fpsd.value = 1001; break
+					case 9: input_fpsn.value = 60; input_fpsd.value = 1; break
+				}
+			}
+			input_fps.onchange()
+		} else {
+			let input_fps = createSelectInput('input_fps', 3, ['23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
+			input_fpsn.style.display = 'none'
+			input_fpsd.style.display = 'none'
+			addInContainer(makeText('FPS '), input_fps)
+
+			const onchangeFunction = function () {
+				let sel = getter.input_fps()
+				switch (sel) {
+					case 0: input_fpsn.value = 24000; input_fpsd.value = 1001; break
+					case 1: input_fpsn.value = 24; input_fpsd.value = 1; break
+					case 2: input_fpsn.value = 25; input_fpsd.value = 1; break
+					case 3: input_fpsn.value = 30000; input_fpsd.value = 1001; break
+					case 4: input_fpsn.value = 30; input_fpsd.value = 1; break
+					case 5: input_fpsn.value = 48; input_fpsd.value = 1; break
+					case 6: input_fpsn.value = 50; input_fpsd.value = 1; break
+					case 7: input_fpsn.value = 60000; input_fpsd.value = 1001; break
+					case 8: input_fpsn.value = 60; input_fpsd.value = 1; break
+				}
+			}
+			input_fps.onchange = function () {
+				onchangeFunction();
+				populate();
+			}
+			onchangeFunction();
+		}
+
+		let input_arn = createTextInput('input_arn', 2)
+		input_arn.style.textAlign = 'right'
+		let input_ard = createTextInput('input_ard', 2)
+		if (dev) {
+			// let input_ar = createSelectInput("input_ar", 1, ["Custom", "Mono", "Stereo", "Mono/Stereo", "More Mono", "More Stereo"]);
+			let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Mono', 'Stereo', 'Mix'])
+			addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
+			input_ar.onchange = function () {
+				let sel = getter.input_ar()
+				if (sel === 0) {
+					input_arn.disabled = false
+					input_ard.disabled = false
+				} else {
+					input_arn.disabled = true
+					input_ard.disabled = true
+				}
+				switch (sel) {
+					case 0: input_arn.value = ''; input_ard.value = ''; break
+					case 1: input_arn.value = 2; input_ard.value = 1; break
+					case 2: input_arn.value = 1; input_ard.value = 1; break
+					case 3: input_arn.value = 3; input_ard.value = 2; break
+					// case 4: input_arn.value=7; input_ard.value=4; break;
+					// case 5: input_arn.value=5; input_ard.value=4; break;
+				}
+			}
+			input_ar.onchange()
+		} else {
+			let input_ar = createSelectInput('input_ar', 0, ['Mono', 'Stereo'])
+			input_arn.style.display = 'none'
+			input_ard.style.display = 'none'
+			addInContainer(makeText('Format '), input_ar)
+			const onchangeFunction = function () {
+				let sel = getter.input_ar()
+				switch (sel) {
+					case 0: input_arn.value = 2; input_ard.value = 1; break
+					case 1: input_arn.value = 1; input_ard.value = 1; break
+				}
+			}
+			input_ar.onchange = function () {
+				onchangeFunction();
+				populate();
+			}
+			onchangeFunction();
+		}
+
+		let resList = ['1K', '2K', '4K', '8K']
+		if (dev) {
+			addInContainer(makeText('Resolution '), createSelectInput('input_res', 2, resList))
+		}
+
+		if (dev) addInContainer(makeText('Format '), createSelectInput('input_format', 1, ['Single', 'Ladder', 'Levels']))
+
+		if (dev) {
+			addInContainer(makeText('Multiples of 16 '), createSelectInput('input_x16', 0, ['No', 'Fixed Aspect Ratio', 'Adjustable Aspect Ratio']))
+		}
+
+		if (dev) {
+			let input_submit = document.createElement('input')
+			input_submit.setAttribute('type', 'submit')
+			input_submit.setAttribute('value', 'Calculate')
+			input_submit.onclick = function () {
+				populate()
+			}
+			addInContainer(input_submit)
+		}
+
+		let display = addInContainer()
+
+		let limits = [9, 11, 15, 17]
+		let limitLabels = ['1K', '2K', '4K', '8K']
+
+		let findLevel = function (levelsAll, maxLevel, rate) {
+			for (let i = maxLevel - 1; i >= 0; i--) {
+				let level = levelsAll[i]
+				if (level.rate < rate) return levels[i + 1]
+			}
+			return levels[maxLevel]
+		}
+
+		let displayLevel = function (level, result, resultPrev) {
+			let output = ''
+			output += (result.width + ' x ' + result.height)
+			if (resultPrev && resultPrev.rate > 0) output += (' (' + Math.round(result.rate / resultPrev.rate * 100) / 100 + 'x)')
+			output += ('<br/>')
+			output += ('Level ' + level + ', Max: ' + (Math.round(result.rateLimit / 1000 / 1000 * 100) / 100) + ' Mb')
+			output += ('<br/>')
+			output += ('Rate: ' + Math.round(result.rate / 1000 / 1000 * 100) / 100 + ' Mb')
+			output += ('<br/>')
+			if (dev) {
+				output += ('Max: ' + Math.round(result.max / 1000 / 1000 * 100) / 100 + ' Mb')
+				output += ('<br/>')
+				output += ('Buffer: ' + Math.round(result.buf / 1000 / 1000 * 100) / 100 + ' Mb')
+				output += ('<br/>')
+			}
+			output += ('<br/>')
+			return output
+		}
+		let populate = function () {
+			let fpsn = parseInt(getter.input_fpsn()) || 1
+			let fpsd = parseInt(getter.input_fpsd()) || 1
+
+			let arn = parseInt(getter.input_arn()) || 1
+			let ard = parseInt(getter.input_ard()) || 1
+			let x16 = dev ? getter.input_x16() : (getter.input_ar() > 0 ? 1 : 0)
+
+			let output = ''
+
+			output += ('<br/>')
+			if (dev) {
+				const fps = (fpsd === 1) ? fpsn : Math.round(fpsn / fpsd * 100) / 100
+				output += (fps + ' FPS')
+				output += ('<br/>')
+				output += (arn + ':' + ard + ' Aspect Ratio')
+				output += ('<br/>')
+				output += ('<br/>')
+			}
+
+			let res = dev ? getter.input_res() : 1;
+			let ladder = dev ? getter.input_format() : 0;
+
+			let upperAll = limits[res]
+			if (ladder === 2) {
+				output += ('<hr>')
+				output += ('<br/>')
+				if (res === resList.length - 1) upperAll = levels.length - 1
+				for (let i = 0; i <= upperAll; i++) {
+					let blocksPerFrame = calcBlocks(i, fpsn, fpsd)
+					let rateLimit = rates[i] * 1000
+					let level = calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit)
+					output += displayLevel(levels[i], level)
+				}
+				output += ('<hr>')
+				display.innerHTML = output
+				return
+			}
+			let levelsAll = []
+			let lowerAll = ladder === 1 ? 0 : upperAll;
+
+			let cap
+			if (res <= 1) cap = 2048
+			else if (res === 2) cap = 4096
+			else if (res === 3) cap = 8192
+
+			for (let i = lowerAll; i <= upperAll; i++) {
+				let blocksPerFrame = calcBlocks(i, fpsn, fpsd)
+				let rateLimit = rates[i] * 1000
+				levelsAll[i] = calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, cap)
+				if (!dev) {
+					i = limits[2];
+					blocksPerFrame = calcBlocks(i, fpsn, fpsd)
+					let rateLimit = rates[i] * 1000
+					levelsAll[i] = calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, 4096)
+					break;
+				}
+			}
+
+			let lower = ladder === 1 ? 0 : res;
+			let resultPrev = ladder === 1 ? levelsAll[0] : undefined
+			for (let i = lower; i <= res; i++) {
+				let limit = limits[i]
+				let result = levelsAll[limit]
+
+				output += ('<hr>')
+				output += ('<br/>')
+				if (result.width === 0) {
+					if (i === res) {
+						output += ('No Results')
+						output += ('<br/>')
+						output += ('<br/>')
+					}
+					continue
+				}
+
+				if (ladder === 1) {
+					let calcMul = function (blocksPerFrame, result) {
+						return calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, result.rateLimit, cap)
+					}
+					let showCalc = function (result, halfResult) {
+						output += displayLevel(findLevel(levelsAll, limit, result.rate), result, halfResult)
+					}
+					if (i === lower) {
+						const stack = []
+						let upper = result
+						for (let j = 0; j < 1; j++) {
+							let half = calcMul(upper.blocksPerFrame / 2, upper)
+							// if(half.width*half.height<minRes) break;
+							stack.push(half)
+							upper = half
+						}
+						let prev
+						for (let j = stack.length - 1; j >= 0; j--) {
+							let cur = stack[j]
+							showCalc(cur, prev)
+							prev = cur
+						}
+						resultPrev = prev
+					} else {
+						let jump = 2.0
+						let minJump = 16 / 9 // maxJump=9/4
+						while (resultPrev.blocksPerFrame * jump < result.blocksPerFrame) {
+							let midResult = calcMul(resultPrev.blocksPerFrame * jump, result)
+							if (midResult.rate > 0 && midResult.rate !== resultPrev.rate) {
+								let mul = result.rate / midResult.rate
+								if (mul < minJump) break
+								showCalc(midResult, resultPrev)
+							}
+							resultPrev = midResult
+						}
+					}
+				}
+
+				output += ('<b>' + limitLabels[i] + '</b>')
+				output += ('<br/>')
+				output += displayLevel(levels[limit], result, resultPrev)
+
+				if (!dev) {
+					i = res + 1;
+					limit = limits[i]
+					result = levelsAll[limit];
+					output += ('<b>' + limitLabels[i] + '</b>')
+					output += ('<br/>')
+					output += displayLevel(levels[limit], result, resultPrev)
+					break;
+				}
+
+				resultPrev = result
+			}
+			output += ('<hr>')
+			display.innerHTML = output
+		}
+
+		if (!dev) {
+			populate();
+		}
+
+	</script>
+</body>
+
+</html>
