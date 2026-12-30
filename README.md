@@ -33,6 +33,9 @@ The settings cover three kinds of video:
 # A set quality rather than a set bitrate
 ./hls.sh -i input.mp4 -o output -crf 20
 
+# VP9 at a set quality
+./hls.sh -i input.mp4 -o output -codec vp9 -crf 31
+
 # 360° mono at five widths from 960 to 4096, packaged for HLS
 ./hls.sh -i input.mp4 -o output -e -hls -hls-o stream
 
@@ -41,6 +44,10 @@ The settings cover three kinds of video:
 ```
 
 Add `-log` to print the commands without running them. `./hls.sh -h` lists every option.
+
+`-b` sets the bitrate as a multiple of width × height, in whole numbers or a fraction. It is 1000/450 unless you change it, which is 2.22.
+
+VP9 needs only about 50 to 75% of the bitrate H.264 does, so it's worth lowering: `-b 3/2` is about two thirds of the usual. With `-crf`, which goes from 0 to 63 for VP9 and is most useful from 15 to 35, `-b` is the most the video may average, and `-b 0` sets no limit. VP9 goes into WebM files with Opus sound, and Apple's tools can't package those for HLS.
 
 ## Using encoding.html
 
@@ -111,12 +118,11 @@ Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator
 
 These are in `hls.sh`:
 
-- VP9 was never finished. It fails with `-crf`, and at more than one size.
 - H.265 was never tested. Its maximum bitrate is 1,000 times too high, which also marks the file with too high a level.
 - The levels for 360° video, and all of the bitrates, assume 30 fps.
 - The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
 
 ## Requirements
 
-- **FFmpeg**, built with x264. On a Mac, [MacPorts](https://www.macports.org) installs it with `sudo port install ffmpeg`.
+- **FFmpeg**, built with x264, and with libvpx and libopus for VP9. On a Mac, [MacPorts](https://www.macports.org) installs it with all of them: `sudo port install ffmpeg`.
 - **Apple's HTTP Live Streaming tools**, for the streaming step only. They come from [Apple's developer site](https://developer.apple.com/streaming/), and the current release needs macOS 26 or later.

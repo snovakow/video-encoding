@@ -59,7 +59,7 @@ display_help() {
     echo "              Encoding codec. Values:"
     echo "                  x264  (default)"
     echo "                  x265  (50-75% of x264 bitrate recommended)"
-    echo "                  VP9 | vp9  (50-75% of x264 bitrate recommended)"
+    echo "                  VP9 | vp9  (50-75% of x264 bitrate recommended, WebM output, not for HLS)"
     echo "   -a | --audio <value>"
     echo "              Audio codec as FFmpeg argument (default: aac for mp4, opus for VP9)."
     echo "   -aspect <value>"
@@ -71,7 +71,7 @@ display_help() {
     echo "   -crf <number>"
     echo "              Enable and set the x264 crf value:"
     echo "                  x265 default=28, lossless=24"
-    echo "                  VP9 rang=0-63, recommended 15-35, 31 recommended for 2K"
+    echo "                  VP9 range=0-63, recommended 15-35, 31 recommended for 2K"
     echo "                  +/-6 is about double/half original bitrate"
     echo "                      Range: 0–51"
     echo "                      Sane Range: 17–28"
@@ -298,6 +298,12 @@ if [[ $do_encode = false && $do_stream = false && $do_thumbs = false ]]; then
     do_encode=true
 fi
 
+if [[ $do_stream = true && "$vcodec" = "libvpx-vp9" ]]; then
+    echo
+    echo "VP9 can't be packaged for HLS: mediafilesegmenter doesn't take WebM files."
+    display_help
+fi
+
 if [[ ! -z $aspectMode ]]; then
     if [[ $aspectMode = $AR_MONO ]]; then echo "Processing a 360 video"; fi
     if [[ $aspectMode = $AR_STEREO ]]; then echo "Processing top-bottom stereo video"; fi
@@ -337,13 +343,20 @@ if [[ $do_encode = true && $crfEn = true ]]; then
 fi
 
 if [[ $do_encode = true ]]; then
+    crfNote="only used to calculate default maxrate and bufsize"
+    if [[ "$vcodec" = "libvpx-vp9" && $crfEn = true ]]; then
+        # VP9 is held to an average here, rather than to a maximum and a buffer, and "-bs x" lifts that too
+        crfNote="the most it may average, 0 sets no limit"
+        if [[ $bufsizeScale = "x" ]]; then bitrateScale=0; fi
+        bufsizeScale="x"
+    fi
     if [[ -z $bitrateScale ]]; then
         bitrateScale=1000/450
         lib_div_parse float_bitrateScale $bitrateScale num den
         if((den==1)); then amount=$num; else amount="scale, scale = ${bitrateScale} = ${float_bitrateScale}"; fi
-        if [[ $bufsizeScale != "x" ]]; then
+        if [[ $bufsizeScale != "x" || "$vcodec" = "libvpx-vp9" ]]; then
             if [[ $crfEn = true ]]; then
-                echo "bitrate = W x H x ${amount} (default, only used to calculate default maxrate and bufsize)"
+                echo "bitrate = W x H x ${amount} (default, ${crfNote})"
             else
                 echo "bitrate = W x H x ${amount} (default)"
             fi
@@ -352,7 +365,7 @@ if [[ $do_encode = true ]]; then
         lib_div_parse float_bitrateScale $bitrateScale num den
         if((den==1)); then amount=$num; else amount="scale, scale = ${bitrateScale} = ${float_bitrateScale}"; fi
         if [[ $crfEn = true ]]; then
-            echo "bitrate = W x H x "$amount" (only used to calculate default maxrate and bufsize)"
+            echo "bitrate = W x H x ${amount} (${crfNote})"
         else
             echo "bitrate = W x H x "$amount
         fi
@@ -843,13 +856,11 @@ if [[ $do_encode = true ]]; then
     # x264 scales one first pass to every size, so they all share a log. It's named here because the log
     # FFmpeg would name has a number in it, which isn't the same in the second pass for any size but the first.
     passParam="-x264-params stats=\"${paramPath}/x264_2pass.log\":pass="
-    if [[ "$vcodec" = "libvpx-vp9" ]]; then
-        passParam="-passlogfile \"${videoOut}/ffmpeg2pass\" -pass "
-    fi
 
     command="\"${ffmpeg}\" -i \"${video}\""
     command264_1=$command
     command264_2=$command
+    commandVP9=""
     for (( i=0; i<dataLength; i++ )); do
         width=${widths[$i]}
         height=${heights[$i]}
@@ -900,6 +911,34 @@ if [[ $do_encode = true ]]; then
 
         res_rate=$[$width*$height]
 
+        if [[ "$vcodec" = "libvpx-vp9" ]]; then
+            # VP9 takes two passes for a crf as well as for a bitrate, as libvpx only has all its means to quality in two.
+            # These are Google's settings for video on demand: a first pass for each size, at speed 4, then a second at 1,
+            # or at 2 from 720 lines up, at least half the bitrate throughout, and a keyframe every 240 frames at most.
+            # The level is H.264's and VP9 has its own, so libvpx is left to work that out.
+            bitrate=$[$res_rate*$bitrateScale]
+            rateParam="-b:v ${bitrate}"
+            if [[ $crfEn = true ]]; then
+                rateParam="-crf ${crf} ${rateParam}"
+            else
+                rateParam="${rateParam} -minrate $[$bitrate/2]"
+                if [ $bufsizeDo = true ]; then
+                    rateParam="${rateParam} -maxrate $[$res_rate*$maxrateScale] -bufsize $[$res_rate*$bufsizeScale]"
+                fi
+            fi
+            speed=1
+            if (( height >= 720 )); then speed=2; fi
+
+            echo $width "x" $height": ${rateParam} audio=${bitrateAudio}k"
+            command="\"${ffmpeg}\" -i \"${video}\" -y ${time}${frameRate}${forceKeyFrames}${filter} -pix_fmt yuv420p"
+            command="$command -c:v ${vcodec} -profile:v ${codecProfile} ${rateParam} -g 240"
+            command="$command -passlogfile \"${videoOut}/vp9_2pass_${width}x${height}\" -pass"
+            if [[ ! -z $commandVP9 ]]; then commandVP9="$commandVP9 && "; fi
+            commandVP9="${commandVP9}$command 1 -cpu-used 4 -an -f webm -hide_banner /dev/null && $command 2 -cpu-used ${speed}"
+            commandVP9="$commandVP9 -c:a ${acodec} -b:a ${bitrateAudio}k -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.webm\""
+            continue
+        fi
+
         rateStr=""
         rateParam=""
         if [ $bufsizeDo = true ]; then
@@ -928,39 +967,21 @@ if [[ $do_encode = true ]]; then
 			fi
         fi
 
-		presetFlag=""
+		presetFlag="-preset $preset "
 		tuneFlag=""
-        if [[ "$vcodec" != "libvpx-vp9" ]]; then
-			presetFlag="-preset $preset "
-			if [[ ! -z $tune ]]; then
-				tuneFlag="-tune $tune "
-			fi
+		if [[ ! -z $tune ]]; then
+			tuneFlag="-tune $tune "
 		fi
 
-        if [[ $crfEn = false || "$vcodec" = "libvpx-vp9" ]]; then
-		    if [[ "$vcodec" = "libvpx-vp9" && $bufsizeDo = false && $crfEn = true ]]; then
-	            bitrate=0
-			else
-	            bitrate=$[$res_rate*$bitrateScale]
-			fi
-
-			crfFlag=""
-		    if [[ "$vcodec" = "libvpx-vp9" && $crfEn = true ]]; then
-				crfFlag=" -crf ${crf}"
-			fi
-
-			codecFormat="mp4"
-			if [[ "$vcodec" = "libvpx-vp9" ]]; then
-		        codecFormat="webm"
-			fi
-# the -speed switch can be entirely omitted from the first pass
+        if [[ $crfEn = false ]]; then
+            bitrate=$[$res_rate*$bitrateScale]
             echo $width "x" $height": bitrate=$bitrate ${rateStr}audio=${bitrateAudio}k level=${level}"
             command="-y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart ${forceKeyFrames}${filter}"
-            command="$command -pix_fmt yuv420p -c:v ${vcodec} -profile:v ${codecProfile} -level ${level} -b:v ${bitrate}${crfFlag}"
+            command="$command -pix_fmt yuv420p -c:v ${vcodec} -profile:v ${codecProfile} -level ${level} -b:v ${bitrate}"
             if [[ "$vcodec" = "libx265" ]] || (( i == (dataLength-1)/2 )); then
-              command264_1="$command264_1 $command -an -f ${codecFormat} ${rateParam}1 -hide_banner /dev/null"
+              command264_1="$command264_1 $command -an -f mp4 ${rateParam}1 -hide_banner /dev/null"
             fi
-            command264_2="$command264_2 $command -c:a ${acodec} -b:a ${bitrateAudio}k ${rateParam}2 -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.${codecFormat}\""
+            command264_2="$command264_2 $command -c:a ${acodec} -b:a ${bitrateAudio}k ${rateParam}2 -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
         else
             echo $width "x" $height": ${rateStr}audio=${bitrateAudio}k level=${level}"
             command="$command -y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart"
@@ -968,27 +989,23 @@ if [[ $do_encode = true ]]; then
             command="$command ${filter} -c:a ${acodec} -b:a ${bitrateAudio}k -pix_fmt yuv420p -c:v ${vcodec} -crf $crf -hide_banner"
             command="$command \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
         fi
-
-        #commandVP9="-y ${time}-keyint_min 150 -g 150"
-        #commandVP9="$commandVP9 -filter:v \"${filter}\" -c:v libvpx-vp9 -b:v ${bitrate} -tile-columns 4 -frame-parallel 1 -an -f webm -dash 1 -deadline best -crf 15 -threads 16"
-        #commandVP9="$commandVP9 -minrate ${minrate} -maxrate ${maxrate} -passlogfile \"${videoOut}/${width}\""
-        #commandVP9_1="$commandVP9_1 $commandVP9 -pass 1 -cpu-used 4 /dev/null"
-        #commandVP9_2="$commandVP9_2 $commandVP9 -pass 2 -cpu-used 1 \"${videoOut}/${width}.webm\""
     done
 
     echo
-    if [ $crfEn = false ]; then
+    if [[ "$vcodec" = "libvpx-vp9" ]]; then
+        command=$commandVP9
+    elif [ $crfEn = false ]; then
         command="$command264_1 && $command264_2"
     fi
     echo $command
     if [[ $executeCommands = true ]]; then echo; eval $command; fi
 
-    if [[ $do_keep = false && $crfEn = false ]]; then
+    if [[ $do_keep = false && ( $crfEn = false || "$vcodec" = "libvpx-vp9" ) ]]; then
         if [[ $executeCommands = true ]]; then 
 			if [[ "$vcodec" = "libx265" ]]; then
 				rm "${videoOut}"/x265_2pass_*x*;
 			elif [[ "$vcodec" = "libvpx-vp9" ]]; then
-				rm "${videoOut}"/ffmpeg2pass-*.log
+				rm "${videoOut}"/vp9_2pass_*x*.log
 			else
 				rm -f "${videoOut}"/x264_2pass.log "${videoOut}"/x264_2pass.log.mbtree
 			fi
@@ -1091,12 +1108,5 @@ fi
 # Using 1 or 2 will increase encoding speed at the expense of having some impact on quality and rate control accuracy.
 # 4 or 5 will turn off rate distortion optimization, having even more of an impact on quality.
 # For two-pass encoding, it is recommended to set a higher speed for the first pass (e.g., 4), and a lower one for the second pass (e.g. 1).
-
-#ffmpeg -i <source> -c:v libvpx-vp9 -pass 1 -b:v 1000K -threads 1 -speed 4 \
-#-tile-columns 0 -frame-parallel 0 \
-#-g 9999 -aq-mode 0 -an -f webm /dev/null &&
-#ffmpeg -i <source> -c:v libvpx-vp9 -pass 2 -b:v 1000K -threads 1 -speed 0 \
-#-tile-columns 0 -frame-parallel 0 -auto-alt-ref 1 -lag-in-frames 25 \
-#-g 9999 -aq-mode 0 -c:a libopus -b:a 64k -f webm out.webm
 
 # ffmpeg -i video.mp4 -i audio.mp4 -acodec copy -vcodec copy -map 0:v -map 1:a out.mp4
