@@ -562,36 +562,7 @@ buffers=(
 800000
 )
 
-declare -a levelsAll
 levelLength=${#levels[@]}
-
-LEVEL_W=0
-LEVEL_H=1
-LEVEL_BLOCKS_PER_FRAME=2
-LEVEL_RATE_LIMIT=3
-LEVEL_RATE=4
-LEVEL_MAX=5
-LEVEL_BUF=6
-
-function findLevelForRes { # width, height
-    local width=$1
-    local height=$2
-
-    local found=false
-    local leveli
-    for (( i=levelLength-1; i>=0; i-- )); do
-        level=(${levelsAll[i]})
-        if (( ${level[$LEVEL_W]}<=width && ${level[$LEVEL_H]}<=height )); then
-            found=true
-            leveli=${levels[i+1]}
-            break
-        fi
-    done
-    if [[ $found = false ]]; then
-        leveli=${levels[levelLength]}
-    fi
-    echo $leveli
-}
 
 # The lowest level with room for the frame, at its frame rate, and for the bitrate and buffer, in bits.
 # Neither side of a frame may pass the square root of 8 times the size, and High profile has 1.25 times the
@@ -608,98 +579,6 @@ function findLevel { # width, height, bitrate, buffer
         fi
     done
     echo ${levels[i]}
-}
-
-function calcBlocks { # level, fpsn, fpsd
-	local speed=${speeds[$1]}
-	local blocksPerFrame=$(div $(mul $speed $3) $2)
-    echo $(min $blocksPerFrame ${sizes[$1]})
-}
-
-function findAspectRes { # result_input_dimIn, input_dimOut, armul, ardiv
-    eval local dimIn="\$$1"
-    local dimOut
-	for (( dimIn=$(floor $dimIn); dimIn>=0; dimIn-- )); do
-        dimOut=$(div $(mul $dimIn $3) $4)
-		if [ "$dimOut" = $(floor $dimOut) ]; then break; fi
-	done
-    local _dimIn=$1
-    eval $_dimIn="'$dimIn'"
-    local _dimOut=$2
-    eval $_dimOut="'$dimOut'"
-}
-function calc { # blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, resLimit
-    local blocksPerFrame=$1
-    local fpsn=$2
-    local fpsd=$3
-    local arn=$4
-    local ard=$5
-    local x16=$6
-    local rateLimit=$7
-    local resLimit=$8
-    local have_resLimit=false
-    if [ $# -ge 8 ]; then have_resLimit=true; fi
-
- 	local w
-    local h
-    local ar=$(div $arn $ard)
-
-    if [[ $have_resLimit = true ]]; then
-        if [[ $x16 = true ]]; then
-            resLimit=$((resLimit/16))
-        else
-            resLimit=$((resLimit/2))
-        fi
-    fi
-	if (( arn<=ard )); then
-        w=$(sqrt $(mul $blocksPerFrame $ar))
-        if [[ $x16 = false ]]; then w=$(mul $w 8); fi
-        findAspectRes w h $ard $arn
-        if [[ $have_resLimit = true ]]; then
-        	if (( h>resLimit )); then
-                w=$(div $(mul $resLimit $arn) $ard)
-                findAspectRes w h $ard $arn
-            fi
-        fi
-	else
-        h=$(sqrt $(div $blocksPerFrame $ar))
-        if [[ $x16 = false ]]; then h=$(mul $h 8); fi
-        findAspectRes h w $arn $ard
-        if [[ $have_resLimit = true ]]; then
-        	if (( w>resLimit )); then
-                h=$(div $(mul $resLimit $ard) $arn)
-                findAspectRes h w $arn $ard
-            fi
-        fi
-	fi
-
-    if [[ $x16 = true ]]; then
-		w=$((w*16))
-		h=$((h*16))
-    else
-		w=$((w*2))
-		h=$((h*2))
-    fi
-
-    local res_rate=$((w*h*fpsn))
-	local rate=$((res_rate*$bitrateScale/fpsd/30))
- 	rate=$(min $rate $rateLimit)
-
-    declare -a result
-    result[$LEVEL_W]=$w
-    result[$LEVEL_H]=$h
-    result[$LEVEL_BLOCKS_PER_FRAME]=$blocksPerFrame
-    result[$LEVEL_RATE_LIMIT]=$rateLimit
-    result[$LEVEL_RATE]=$rate
-    if [[ $bufsizeDo = true ]]; then
-        local max=$((res_rate*$maxrateScale/fpsd/30))
-        local buf=$((res_rate*$bufsizeScale/fpsd/30))
-        max=$(min $max $rateLimit)
-        buf=$(min $buf $rateLimit)
-        result[$LEVEL_MAX]=$max
-        result[$LEVEL_BUF]=$buf
-    fi
-    echo ${result[@]}
 }
 
 if [[ -z $resolutions ]]; then 
@@ -834,43 +713,6 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 fi
 
 if [[ $do_encode = true ]]; then
-    # blocksPerFrame=$(calcBlocks 15 $fps_num $fps_den)
-    # result=($(calc $blocksPerFrame $fps_num $fps_den 4096 2048 true $((${rates[15]}*1000)) 3200))
-    # w=${result[0]}
-    # h=${result[1]}
-    # echo $w
-    # echo $h
-    # echo ${result[2]}
-    # echo ${result[3]}
-    # echo ${result[4]}
-    # echo ${result[5]}
-    # echo ${result[6]}
-    # echo "---"
-
-    if [[ $aspectMode = $AR_SAME ]]; then
-		for (( i=0; i<levelLength; i++ )); do
-			blocksPerFrame=$(calcBlocks $i $fps_num $fps_den)
-			rateLimit=$((${rates[i]}*1000))
-			levelsAll[i]=$(calc $blocksPerFrame $fps_num $fps_den $in_width $in_height false $rateLimit)
-		done
-	fi
-
-    # for (( i=0; i<levelLength; i++ )); do
-	# 	level=(${levelsAll[i]})
-    #     echo level=${levels[i]}
-    #     echo w=${level[$LEVEL_W]}
-    #     echo h=${level[$LEVEL_H]}
-    #     echo blocksPerFrame=${level[$LEVEL_BLOCKS_PER_FRAME]}
-    #     echo rateLimit=${level[$LEVEL_RATE_LIMIT]}
-    #     echo rate=${level[$LEVEL_RATE]}
-    #     echo max=${level[$LEVEL_MAX]}
-    #     echo buf=${level[$LEVEL_BUF]}
-    #     echo "---"
-	# done
-
-    # limits=(9 11 15 17);
-    # limitLabels=("1K" "2K" "4K" "8K");
-
     echo
     if [[ $executeCommands = true ]]; then mkdir -p "$videoOut"; fi
 	codecProfile="high"
@@ -957,11 +799,7 @@ if [[ $do_encode = true ]]; then
             levelStr=""
             passParam="-x265-params stats=\"${paramPath}/x265_2pass_${width}x${height}\":pass="
         else
-            if [[ $aspectMode = $AR_SAME ]]; then
-                level=$(findLevelForRes $width $height)
-            else
-                level=$(findLevel $width $height $maxrate $bufsize)
-            fi
+            level=$(findLevel $width $height $maxrate $bufsize)
             codecParam="-profile:v ${codecProfile} -level ${level}"
             levelStr=" level=${level}"
         fi

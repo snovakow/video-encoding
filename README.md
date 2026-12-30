@@ -120,9 +120,7 @@ Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator
 
 ## Known issues
 
-These are in `hls.sh`:
-
-- The level for standard video is too high when the video is the largest size a lower level allows, as 1080p is at 30 fps.
+- `hls.sh` encodes a size twice, into the same file, when the source is as wide as one of the sizes and narrower than the next, which ruins the file. `-full` can also stop with an error.
 
 ## Requirements
 
