@@ -12,7 +12,7 @@ The settings cover three kinds of video:
 
 | File | What it does |
 |---|---|
-| `hls.sh` | Encodes a video to one or more sizes with FFmpeg, makes thumbnails for seeking, and packages the result as an HLS stream |
+| `hls.sh` | Encodes a video to one or more sizes with FFmpeg, and packages the result as an HLS stream |
 | `encoding.html` | A calculator for the browser: the largest frame an H.264 level allows for a frame rate and shape, with a bitrate to suit |
 | `lib.sh` | The arithmetic `hls.sh` uses |
 
@@ -39,9 +39,6 @@ The settings cover three kinds of video:
 
 # 360° mono at five widths from 960 to 4096, packaged for HLS
 ./hls.sh -i input.mp4 -o output -e -hls -hls-o stream
-
-# Thumbnails for seeking, one for every 5 seconds
-./hls.sh -i input.mp4 -o output -thumbs
 ```
 
 Add `-log` to print the commands without running them. `./hls.sh -h` lists every option.

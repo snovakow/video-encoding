@@ -1,4 +1,4 @@
-# Encoded files, HLS output and thumbnails
+# Encoded files and HLS output
 *.mp4
 *.m4v
 *.mov
@@ -8,7 +8,6 @@
 *.plist
 # HLS puts each size in a directory of its own, such as 1920x1080
 *[0-9]x[0-9]*/
-thumbs/
 
 # Two-pass logs from FFmpeg and x265
 *.log

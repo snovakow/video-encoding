@@ -30,7 +30,6 @@ display_help() {
     echo "   -basename <string>"
     echo "              Base name to prefix output files."
     echo "   -keep      Keep all intermediate files."
-    echo "   -thumbs    Generate thumbs, in thumbs directory, for seeking."
     echo
     echo "Dependency Locations ---------------------------------------------------------"
     echo
@@ -54,7 +53,7 @@ display_help() {
     echo "   -i | --input <path>"
     echo "              Input video source."
     echo "   -o | --output <path>"
-    echo "              Video or thumbs output directory (default: current directory)."
+    echo "              Video output directory (default: current directory)."
     echo "   -codec <value>"
     echo "              Encoding codec. Values:"
     echo "                  x264  (default)"
@@ -142,7 +141,6 @@ variantplaylistcreator="variantplaylistcreator"
 
 do_encode=false
 executeCommands=true
-do_thumbs=false
 do_stream=false
 do_2k=false
 do_single=false
@@ -188,7 +186,6 @@ do
         -log) executeCommands=false; ;;
         -basename) namePrefix="$2"; shift;;
         -keep) do_keep=true; ;;
-        -thumbs) do_thumbs=true; ;;
 
         -ffmpeg) ffmpeg="$2"; shift;;
         -ffprobe) ffprobe="$2"; shift;;
@@ -295,7 +292,7 @@ do
     shift
 done
 
-if [[ $do_encode = false && $do_stream = false && $do_thumbs = false ]]; then
+if [[ $do_encode = false && $do_stream = false ]]; then
     do_encode=true
 fi
 
@@ -402,9 +399,7 @@ if [[ $do_encode = true ]]; then
     fi
 fi
 
-echo "Generate thumbs = "$do_thumbs
-
-if [[ $do_encode = true || $do_thumbs = true || $do_stream = true ]]; then
+if [[ $do_encode = true || $do_stream = true ]]; then
     if [[ -z $video ]]; then
         echo
         echo "No video input."
@@ -412,9 +407,7 @@ if [[ $do_encode = true || $do_thumbs = true || $do_stream = true ]]; then
     fi
 
     echo "video = "$video
-    if [[ $do_encode = true || $do_stream = true ]]; then
-        echo "video output location = "$videoOut
-    fi
+    echo "video output location = "$videoOut
     if [[ $do_encode = true ]]; then
         if [[ "$vcodec" != "libvpx-vp9" ]]; then
 			echo "preset = "$preset
@@ -428,16 +421,10 @@ if [[ $do_encode = true || $do_thumbs = true || $do_stream = true ]]; then
         if [[ ! -z $frameRateVal ]]; then
             echo "fps = "$frameRateVal
         fi
-
-    fi
-    if [[ $do_encode = true || $do_thumbs = true ]]; then
         if [[ ! -z $time ]]; then
             echo "duration = "$time"s"
             time="-t ${time} "
         fi
-    fi
-    if [[ $do_thumbs = true ]]; then
-        echo "thumbs output location = $videoOut/thumbs"
     fi
 fi
 
@@ -863,20 +850,6 @@ if [[ $do_encode = true ]]; then
 		fi
     fi
 
-fi
-
-if [[ $do_thumbs = true ]]; then
-    cropFilterThumb=""
-    if [[ $aspectMode = $AR_CONVERT || $aspectMode = $AR_STEREO ]]; then
-        cropFilterThumb="crop=h=in_h/2:y=0,";
-    fi
-    
-    echo
-    if [[ $executeCommands = true ]]; then mkdir -p "$videoOut"/thumbs; fi
-    if [[ $executeCommands = true ]]; then rm "$videoOut"/thumbs/*; fi
-    command="\"${ffmpeg}\" ${time}-ss 2.5 -i \"${video}\" -vf '${cropFilterThumb}fps=1/5,scale=144:72:flags=lanczos,unsharp' -hide_banner \"$videoOut/thumbs/thumb_%05d.jpg\""
-    echo $command
-    if [[ $executeCommands = true ]]; then echo; eval $command; fi
 fi
 
 base="\"${mediafilesegmenter}\" -start-segments-with-iframe -t 6"
