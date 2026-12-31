@@ -12,36 +12,36 @@ The settings cover three kinds of video:
 
 | File | What it does |
 |---|---|
-| `hls.sh` | Encodes a video to one or more sizes with FFmpeg, and packages the result as an HLS stream |
+| `encode.sh` | Encodes a video to one or more sizes with FFmpeg, and can package the result as an HLS stream |
 | `encoding.html` | A calculator for the browser: the largest frame an H.264 level allows for a frame rate and shape, with a bitrate to suit |
-| `lib.sh` | The arithmetic `hls.sh` uses |
+| `lib.sh` | The arithmetic `encode.sh` uses |
 
-## Using hls.sh
+## Using encode.sh
 
-`hls.sh` expects 360° mono video unless it is told otherwise. Without `-crf` it encodes in two passes to an average bitrate.
+`encode.sh` expects 360° mono video unless it is told otherwise. Without `-crf` it encodes in two passes to an average bitrate.
 
 ```sh
 # 360° mono, at the default widths of 2048 and 4096
-./hls.sh -i input.mp4 -o output
+./encode.sh -i input.mp4 -o output
 
 # 360° stereo, at the default widths of 1440 and 2896
-./hls.sh -i input.mp4 -o output -aspect stereo
+./encode.sh -i input.mp4 -o output -aspect stereo
 
 # Standard video, in its own shape, at widths of 1280 and 1920
-./hls.sh -i input.mp4 -o output -aspect same -r "1280 1920"
+./encode.sh -i input.mp4 -o output -aspect same -r "1280 1920"
 
 # A set quality rather than a set bitrate
-./hls.sh -i input.mp4 -o output -crf 20
+./encode.sh -i input.mp4 -o output -crf 20
 
 # H.265 or VP9, at a set quality
-./hls.sh -i input.mp4 -o output -codec x265 -crf 28
-./hls.sh -i input.mp4 -o output -codec vp9 -crf 31
+./encode.sh -i input.mp4 -o output -codec x265 -crf 28
+./encode.sh -i input.mp4 -o output -codec vp9 -crf 31
 
 # 360° mono at five widths from 960 to 4096, packaged for HLS
-./hls.sh -i input.mp4 -o output -e -hls -hls-o stream
+./encode.sh -i input.mp4 -o output -e -hls -hls-o stream
 ```
 
-Add `-log` to print the commands without running them. `./hls.sh -h` lists every option.
+Add `-log` to print the commands without running them. `./encode.sh -h` lists every option.
 
 `-b` sets the bitrate as a multiple of width × height at 30 fps, in whole numbers or a fraction, and it scales with the frame rate from there. It is 1000/450 unless you change it, which is 2.22.
 
