@@ -725,7 +725,8 @@ if [[ $do_encode = true ]]; then
 
     # x264 scales one first pass to every size, so they all share a log. It's named here because the log
     # FFmpeg would name has a number in it, which isn't the same in the second pass for any size but the first.
-    passParam="-x264-params stats=\"${paramPath}/x264_2pass.log\":pass="
+    # The pass is left to FFmpeg's own option, as only that has x264 run its fast first pass.
+    passParam="-x264-params stats=\"${paramPath}/x264_2pass.log\" -pass "
 
     command="\"${ffmpeg}\" -i \"${video}\""
     command264_1=$command
