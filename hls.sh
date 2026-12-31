@@ -1,6 +1,7 @@
 #!/bin/bash
-source ${BASH_SOURCE%/*}/lib.sh
+source "$(dirname "$BASH_SOURCE")/lib.sh"
 
+# These are for HLS, where a player may start with the first size it's given, so they aren't in order of size
 resolutions_mono="1344 960 2048 2880 4096" # 1280 640 960 1920 2048 2560 2880 3840 4096
 resolutions_stereo="960 672 1440 2048 2896" # 960 672 1440 2048 2896
 
@@ -611,95 +612,41 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 		in_height=$[in_height/2]
 	fi
 
-	prevWidth=0
-	prevHeight=0
+	# A width the source is too small for becomes the source's own, and c adds nothing after that. Smaller widths
+	# are still added, as a list doesn't have to be in order of size.
+	sizeCount=0
+	sourceReached=false
 	for (( i=0; i<dataLength; i++ )); do
 		width=${widths[$i]}
-		
+
 		if [[ $width = "c" || $width = "copy" ]]; then
-			if (( in_width > prevWidth && in_height >= prevHeight )) || (( in_width >= prevWidth && in_height > prevHeight )); then
+			if [[ $sourceReached = true ]]; then continue; fi
+			width=$in_width
+			height=$in_height
+		else
+			if [[ $width = "o" || $width = "original" ]]; then width=$in_width; fi
+			if (( in_width < width )); then
 				width=$in_width
-				widths[$i]=$width
-				heights[$i]=$in_height
-			else
-				dataLength=$i
-				break
-			fi
-			prevHeight=$in_height
-		else 
-			if [[ $width = "o" || $width = "original" ]]; then 
-				if (( in_width > prevWidth )); then
-					width=$in_width
-					widths[$i]=$width
-				else
-					dataLength=$i
-					break
-				fi
-				widths[$i]=$in_width
+				sourceReached=true
 			fi
 
 			if [[ $aspectMode = $AR_SAME ]]; then
-				if (( in_width < width )); then
-					widths[$i]=$in_width
-					heights[$i]=$[in_width*in_height/in_width/2*2]
-					dataLength=$((i+1))
-					break
-				fi
-
 				height=$[width*in_height/in_width/2*2]
-				heights[$i]=$height
-				prevHeight=$height
-				continue
-			fi
-
-			if [[ $aspectMode = $AR_STEREO ]]; then
-				height=$width
-			else
-				height=$[width/2]
-			fi
-
-			height=$(min $height $in_height)
-
-			if [[ $aspectMode = $AR_STEREO ]]; then
+			elif [[ $aspectMode = $AR_STEREO ]]; then
+				height=$(min $width $in_height)
 				height=$[height/16*16] # Height multiples of 16 avoids Android issues with stereo videos
-				#height=$[height/2*2]
 			else
+				height=$(min $[width/2] $in_height)
 				height=$[height/2*2]
 			fi
-
-			heights[$i]=$height
-
-			if (( in_width < width )); then
-				widths[$i]=$in_width
-				if [[ $aspectMode = $AR_STEREO ]]; then
-					max_height=$in_width
-					max_height=$[max_height/16*16]
-				else
-					max_height=$[in_width/2]
-					max_height=$[max_height/2*2]
-				fi
-
-				if (( max_height < height )); then
-					heights[$i]=$max_height
-				fi
-				dataLength=$((i+1))
-				break
-			fi
-			prevHeight=$height
-
 		fi
-		prevWidth=$width
 
-	done
-
-	# The source's own size can come up beside the same size from the list, and two encodes can't share a file
-	sizeCount=0
-	for (( i=0; i<dataLength; i++ )); do
+		# The source's own size can come up more than once, and two encodes can't share a file
 		for (( j=0; j<sizeCount; j++ )); do
-			if (( widths[j]==widths[i] && heights[j]==heights[i] )); then continue 2; fi
+			if (( widths[j]==width && heights[j]==height )); then continue 2; fi
 		done
-		widths[$sizeCount]=${widths[$i]}
-		heights[$sizeCount]=${heights[$i]}
+		widths[$sizeCount]=$width
+		heights[$sizeCount]=$height
 		sizeCount=$((sizeCount+1))
 	done
 	dataLength=$sizeCount
@@ -914,8 +861,11 @@ if [[ $do_stream = true ]]; then
         if [[ $executeCommands = true ]]; then echo; eval $command; fi
     fi
 
-    if [[ $do_keep = false ]]; then
-        if [[ $executeCommands = true ]]; then rm "${videoOut}"/*.plist; fi
+    # mediafilesegmenter leaves a plist beside each video. Any others in the folder aren't this script's to delete.
+    if [[ $do_keep = false && $executeCommands = true ]]; then
+        for (( i=0; i<dataLength; i++ )); do
+            rm -f "${videoOut}/${namePrefix}${widths[$i]}x${heights[$i]}.plist"
+        done
     fi
 fi
 
