@@ -141,6 +141,11 @@ quote() {
     printf %q "$1"
 }
 
+# One fact about the source's video, as ffprobe names it
+probe() {
+    "$ffprobe" -v error -select_streams v:0 -show_entries $1 -of default=noprint_wrappers=1:nokey=1 "$video"
+}
+
 # Prints a command, and runs it unless it's only to be printed. A failure becomes the script's own exit status.
 status=0
 run() {
@@ -419,6 +424,11 @@ if [[ $do_encode = true || $do_stream = true ]]; then
         echo "No video input."
         display_help
     fi
+    if [[ -z $(probe stream=width) ]]; then
+        echo
+        echo "No video found in: $video"
+        exit 1
+    fi
 
     echo "video = "$video
     echo "video output location = "$videoOut
@@ -601,7 +611,7 @@ dataLength=${#widths[@]}
 
 if [[ $do_encode = true ]]; then
     if [[ -z $frameRateVal ]]; then 
-        frameRateVal=$("$ffprobe" -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$video")
+        frameRateVal=$(probe stream=avg_frame_rate)
     fi
     if [[ ! $frameRateVal =~ ^[1-9][0-9]*(\.[0-9]+)?(/[1-9][0-9]*)?$ ]]; then
         echo
@@ -618,12 +628,28 @@ fi
 in_width=0
 in_height=0
 if [[ $do_encode = true || $do_stream = true ]]; then
-    in_width=$("$ffprobe" -v error -of default=noprint_wrappers=1:nokey=1 -select_streams v:0 -show_entries stream=width "$video")
-    in_height=$("$ffprobe" -v error -of default=noprint_wrappers=1:nokey=1 -select_streams v:0 -show_entries stream=height "$video")
+    in_width=$(probe stream=width)
+    in_height=$(probe stream=height)
+
+    # The size a video shows at can differ from the one it's stored at. Its pixels may not be square, as in DV and HDV,
+    # and FFmpeg turns upright what was recorded with the camera on its side, as phones do.
+    pixel=$(probe stream=sample_aspect_ratio)
+    if [[ $pixel != "1:1" && $pixel =~ ^([1-9][0-9]*):([1-9][0-9]*)$ ]]; then
+        in_width=$(((in_width*BASH_REMATCH[1]+BASH_REMATCH[2])/(2*BASH_REMATCH[2])*2)) # To the nearest even number
+    fi
+    if [[ $(probe stream_side_data=rotation) =~ ^-?(90|270)$ ]]; then
+        width=$in_width
+        in_width=$in_height
+        in_height=$width
+    fi
 
 	if [[ $aspectMode = $AR_CONVERT ]]; then
 		in_height=$[in_height/2]
 	fi
+
+    # The video is encoded in 4:2:0, which needs even sides
+    in_width=$((in_width/2*2))
+    in_height=$((in_height/2*2))
 
 	# A width the source is too small for becomes the source's own, and c adds nothing after that. Smaller widths
 	# are still added, as a list doesn't have to be in order of size.
@@ -642,9 +668,10 @@ if [[ $do_encode = true || $do_stream = true ]]; then
 				width=$in_width
 				sourceReached=true
 			fi
+			width=$((width/2*2))
 
 			if [[ $aspectMode = $AR_SAME ]]; then
-				height=$[width*in_height/in_width/2*2]
+				height=$(((width*in_height+in_width)/(2*in_width)*2)) # To the nearest even number
 			elif [[ $aspectMode = $AR_STEREO ]]; then
 				height=$(min $width $in_height)
 				height=$[height/16*16] # Height multiples of 16 avoids Android issues with stereo videos
