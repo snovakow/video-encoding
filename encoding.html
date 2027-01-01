@@ -118,6 +118,11 @@
 			return levels.length - 1
 		}
 
+		// Whole numbers keep a shape exactly, and so do fixed multiples of 16. A decimal only has to come close.
+		let isExact = function (arn, ard, x16) {
+			return x16 === 1 || (Number.isInteger(arn) && Number.isInteger(ard))
+		}
+
 		// The largest size with this shape, with one side up to dimIn. Decimals seldom make the other side a whole number,
 		// so it's rounded down unless the shape has to be exact.
 		let findAspectRes = function (dimIn, armul, ardiv, exact) {
@@ -139,7 +144,7 @@
 		}
 		let calc = function (blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, resLimit) {
 			let w, h
-			let exact = x16 === 1 || (Number.isInteger(arn) && Number.isInteger(ard))
+			let exact = isExact(arn, ard, x16)
 
 			// Sides go in steps of 2 pixels, 16 or 1, which makes this many to a block
 			let perBlock = [8, 1, 16][x16]
@@ -250,17 +255,16 @@
 			return document.createTextNode(text)
 		}
 
-		// Takes a number above 0, with decimals or without. Anything else marks the box and counts as 0.
-		let createTextInput = function (id, size, value) {
+		// Takes a number above 0, which may have to be whole. Anything else marks the box and counts as 0.
+		let createTextInput = function (id, size, whole) {
 			let input = document.createElement('input')
 			input.setAttribute('type', 'text')
 			input.setAttribute('id', id)
 			input.setAttribute('size', size)
-			if (value !== undefined) input.setAttribute('value', value)
 
 			getter[id] = function () {
 				let number = Number(input.value)
-				let valid = number > 0 && number < Infinity
+				let valid = number > 0 && number < Infinity && (!whole || Number.isInteger(number))
 				input.style.outline = valid ? '' : '2px solid red'
 				input.style.outlineOffset = valid ? '' : '-2px'
 				return valid ? number : 0
@@ -298,65 +302,127 @@
 			return input
 		}
 
+		// A ratio as one number, and nothing if it isn't above 0. Five figures give the usual rates and shapes the names
+		// they go by, such as 23.976 and 1.7778.
+		let toDecimal = function (num, den) {
+			let ratio = num / den
+			if (!(ratio > 0 && ratio < Infinity)) return ''
+			return den === 1 ? num : Number(ratio.toPrecision(5))
+		}
+
+		// A number with decimals as two whole numbers, as small as they go: 2.39 is 239 and 100, and 1.5 is 3 and 2.
+		// Where the second would have to be over exactTo, the number is taken as rounded or cut off, and it's the smallest
+		// two that come to it that way: as a shape, 1.778 and 1.7777 are both 16 and 9.
+		let toWhole = function (number, exactTo) {
+			let unit = 10 ** Math.min((String(number).split('.')[1] || '').length, 6)
+			let find = function (largest, from, to) {
+				for (let den = 1; den <= largest; den++) {
+					let num = Math.round(number * den)
+					let over = (num / den - number) * unit
+					if (over >= from && over <= to) return [num, den]
+				}
+			}
+			return find(exactTo, 0, 0) || find(1000000, -0.501, 0.999)
+		}
+
+		// A menu of ratios, where Custom takes any other: two whole numbers, or one number with Decimal ticked.
+		// Ticking it only shows the same ratio another way, so 16:9 is still exactly that as 1.7778, until it's typed over.
+		let createRatioInput = function (id, sign, exactTo, initial, choices) {
+			let menu = createSelectInput(id, initial, choices.map(function (choice) {
+				return choice[0]
+			}))
+			let num = createTextInput(id + '_num', 5, true)
+			let den = createTextInput(id + '_den', 4, true)
+			let pair = document.createElement('span')
+			num.style.textAlign = 'right'
+			pair.append(num, makeText(sign), den)
+
+			let single = createTextInput(id + '_single', 7)
+			let decimal = createCheckInput(id + '_decimal')
+			let label = document.createElement('label')
+			label.append(decimal, makeText(' Decimal'))
+
+			let fields = document.createElement('span')
+			fields.append(pair, single, makeText(' '), label)
+
+			// Whether the single number is the one that counts. If not, it only shows what the whole numbers come to.
+			let typed = false
+			let shown = function () {
+				return String(toDecimal(Number(num.value), Number(den.value)))
+			}
+			let show = function () {
+				num.disabled = den.disabled = single.disabled = getter[id]() !== 0
+				pair.hidden = decimal.checked
+				single.hidden = !decimal.checked
+				if (typed) return
+
+				// Numbers that aren't whole, such as 2.39:1, can only count as a single one
+				single.value = shown()
+				typed = !getter[num.id]() || !getter[den.id]()
+			}
+
+			menu.oninput = function () {
+				// Custom has no numbers of its own, and starts from those of the choice before it
+				let [, choiceNum, choiceDen] = choices[getter[id]()]
+				if (choiceNum) {
+					num.value = choiceNum
+					den.value = choiceDen
+					typed = false
+				} else if (decimal.checked && single.value !== shown()) {
+					// A browser can bring back a number that was typed before you left the page
+					typed = true
+				}
+				show()
+			}
+			decimal.oninput = function () {
+				let number = typed && !decimal.checked && getter[single.id]()
+				if (number) [num.value, den.value] = toWhole(number, exactTo)
+				show()
+			}
+			pair.oninput = function () {
+				typed = false
+			}
+			single.oninput = function () {
+				typed = true
+			}
+
+			getter[id + '_ratio'] = function () {
+				if (!decimal.checked) return [getter[num.id](), getter[den.id]()]
+				let number = getter[single.id]()
+				return typed ? [number, 1] : [Number(num.value), Number(den.value)]
+			}
+			return [menu, fields]
+		}
+
 		let input_mode = createCheckInput('input_mode', mode360)
 		let label_mode = document.createElement('label')
 		label_mode.append(input_mode, makeText(' 360 mode'))
 		addInContainer(label_mode)
 
-		let input_fpsn = createTextInput('input_fpsn', 5)
-		input_fpsn.style.textAlign = 'right'
-		let input_fpsd = createTextInput('input_fpsd', 4)
-		let input_fps = createSelectInput('input_fps', 4, ['Custom', '23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
+		let [input_fps, fps_fields] = createRatioInput('input_fps', '/', 1000000, 4, [
+			['Custom'],
+			['23.976', 24000, 1001],
+			['24', 24, 1],
+			['25', 25, 1],
+			['29.97', 30000, 1001],
+			['30', 30, 1],
+			['48', 48, 1],
+			['50', 50, 1],
+			['59.94', 60000, 1001],
+			['60', 60, 1]
+		])
 		let fps_custom = input_fps.options[0]
-		let fps_fields = document.createElement('span')
-		fps_fields.append(input_fpsn, makeText('/'), input_fpsd)
 		addInContainer(makeText('FPS '), input_fps, fps_fields)
-		input_fps.oninput = function () {
-			let sel = getter.input_fps()
-			if (sel === 0) {
-				input_fpsn.disabled = false
-				input_fpsd.disabled = false
-			} else {
-				input_fpsn.disabled = true
-				input_fpsd.disabled = true
-			}
-			switch (sel) {
-				// Custom starts from the numbers of the choice before it
-				case 1: input_fpsn.value = 24000; input_fpsd.value = 1001; break
-				case 2: input_fpsn.value = 24; input_fpsd.value = 1; break
-				case 3: input_fpsn.value = 25; input_fpsd.value = 1; break
-				case 4: input_fpsn.value = 30000; input_fpsd.value = 1001; break
-				case 5: input_fpsn.value = 30; input_fpsd.value = 1; break
-				case 6: input_fpsn.value = 48; input_fpsd.value = 1; break
-				case 7: input_fpsn.value = 50; input_fpsd.value = 1; break
-				case 8: input_fpsn.value = 60000; input_fpsd.value = 1001; break
-				case 9: input_fpsn.value = 60; input_fpsd.value = 1; break
-			}
-		}
 
 		let row_360 = addInContainer(makeText('Format '), createSelectInput('input_360', 0, ['Mono', 'Stereo']))
 
-		let input_arn = createTextInput('input_arn', 4)
-		input_arn.style.textAlign = 'right'
-		let input_ard = createTextInput('input_ard', 4)
-		let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Standard', 'Mono', 'Stereo'])
-		let row_ar = addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
-		input_ar.oninput = function () {
-			let sel = getter.input_ar()
-			if (sel === 0) {
-				input_arn.disabled = false
-				input_ard.disabled = false
-			} else {
-				input_arn.disabled = true
-				input_ard.disabled = true
-			}
-			switch (sel) {
-				// Custom starts from the numbers of the choice before it
-				case 1: input_arn.value = 16; input_ard.value = 9; break
-				case 2: input_arn.value = 2; input_ard.value = 1; break
-				case 3: input_arn.value = 1; input_ard.value = 1; break
-			}
-		}
+		let [input_ar, ar_fields] = createRatioInput('input_ar', ':', 100, 1, [
+			['Custom'],
+			['Standard', 16, 9],
+			['Mono', 2, 1],
+			['Stereo', 1, 1]
+		])
+		let row_ar = addInContainer(makeText('Aspect Ratio '), input_ar, ar_fields)
 
 		let resList = ['1K', '2K', '4K', '8K']
 		let row_res = addInContainer(makeText('Resolution '), createSelectInput('input_res', 2, resList))
@@ -389,11 +455,8 @@
 			return output
 		}
 		let populate = function () {
-			let fpsn = getter.input_fpsn()
-			let fpsd = getter.input_fpsd()
-
-			let arn = getter.input_arn()
-			let ard = getter.input_ard()
+			let [fpsn, fpsd] = getter.input_fps_ratio()
+			let [arn, ard] = getter.input_ar_ratio()
 			let x16 = getter.input_x16()
 			if (mode360) {
 				// Mono is 2:1, and stereo is square in multiples of 16
@@ -405,8 +468,11 @@
 
 			// A bad number gets a note of what's needed, not results for a number nobody typed
 			let needs = ''
-			if (!fpsn || !fpsd) needs += ('FPS needs a number above 0' + '<br/>')
-			if (!arn || !ard) needs += ('Aspect Ratio needs a number above 0' + '<br/>')
+			let numbers = function (id) {
+				return (getter[id + '_decimal']() ? 'a number' : 'whole numbers') + ' above 0'
+			}
+			if (!fpsn || !fpsd) needs += ('FPS needs ' + numbers('input_fps') + '<br/>')
+			if (!arn || !ard) needs += ('Aspect Ratio needs ' + numbers('input_ar') + '<br/>')
 			if (needs) {
 				display.innerHTML = '<br/>' + needs
 				return
@@ -416,10 +482,9 @@
 
 			output += ('<br/>')
 			if (!mode360) {
-				const fps = (fpsd === 1) ? fpsn : Math.round(fpsn / fpsd * 100) / 100
-				output += (fps + ' FPS')
+				output += (toDecimal(fpsn, fpsd) + ' FPS')
 				output += ('<br/>')
-				output += (arn + ':' + ard + ' Aspect Ratio')
+				output += ((isExact(arn, ard, x16) ? '' : 'About ') + arn + ':' + ard + ' Aspect Ratio')
 				output += ('<br/>')
 				output += ('<br/>')
 			}

@@ -52,7 +52,11 @@ H.265 and VP9 need only about 50 to 75% of the bitrate H.264 does, so it's worth
 
 ## Using encoding.html
 
-Open `encoding.html` in a browser. Choose a frame rate, a shape and a resolution from 1K to 8K, and it gives the frame sizes to use, with the level and bitrate for each. It can also list what every level allows. Tick **360 mode** for just the usual sizes of 360° video: a 2K and a 4K frame, mono or stereo.
+Open `encoding.html` in a browser. Choose a frame rate, a shape and a resolution from 1K to 8K, and it gives the frame sizes to use, with the level and bitrate for each. It can also list what every level allows.
+
+**Custom** takes any other frame rate or shape, as two whole numbers, such as 30000/1001 or 16:9. Tick **Decimal** to give it as one number instead, such as 29.97 or 2.39. Whole numbers keep a shape exact. A decimal counts as about that shape, with the sides rounded to whole pixels, which often allows a slightly larger frame: at 4K and 29.97 fps, 1.7 gives 3760 × 2212 where 17:10 gives 3740 × 2200.
+
+Tick **360 mode** for just the usual sizes of 360° video: a 2K and a 4K frame, mono or stereo.
 
 ## Sizes, levels and bitrates
 
