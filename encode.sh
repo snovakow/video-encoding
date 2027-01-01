@@ -598,11 +598,10 @@ if [[ -z $resolutions ]]; then
     else
         if [[ $do_stream = true ]]; then resolutions=$resolutions_mono; else resolutions=$resolutions_mono2; fi
     fi
+fi
 
-    if [[ $do_full = true ]]; then
-        resolutions="${resolutions} c"
-    fi
-
+if [[ $do_full = true ]]; then
+    resolutions="${resolutions} c"
 fi
 
 declare -a widths=($resolutions)
