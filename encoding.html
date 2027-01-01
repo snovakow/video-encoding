@@ -109,6 +109,15 @@
 			return Math.min(blocksPerFrame, sizes[level])
 		}
 
+		// The lowest level with room for this many blocks in a frame, and this many along its longer side, which can't
+		// pass the square root of 8 times the level's size
+		let findLevel = function (blocksPerFrame, longer, fpsn, fpsd) {
+			for (let i = 0; i < levels.length - 1; i++) {
+				if (blocksPerFrame <= calcBlocks(i, fpsn, fpsd) && longer * longer <= sizes[i] * 8) return i
+			}
+			return levels.length - 1
+		}
+
 		// The largest size with this shape, with one side up to dimIn. Decimals seldom make the other side a whole number,
 		// so it's rounded down unless the shape has to be exact.
 		let findAspectRes = function (dimIn, armul, ardiv, exact) {
@@ -130,29 +139,32 @@
 		}
 		let calc = function (blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, resLimit) {
 			let w, h
-			let ar = arn / ard
 			let exact = x16 === 1 || (Number.isInteger(arn) && Number.isInteger(ard))
 
-			if (resLimit) {
-				if (x16 === 0) resLimit /= 2; else if (x16 === 1) resLimit /= 16
+			// Sides go in steps of 2 pixels, 16 or 1, which makes this many to a block
+			let perBlock = [8, 1, 16][x16]
+
+			// The size has to fit the lowest level with room for this many blocks
+			let level = findLevel(blocksPerFrame, 0, fpsn, fpsd)
+			let sideLimit = Math.floor(Math.sqrt(sizes[level] * 8)) * 16
+			let longest = Math.min(resLimit || sideLimit, sideLimit) * perBlock / 16
+
+			let setSize = function (shorter) {
+				if (arn <= ard) ({ in: w, out: h } = findAspectRes(shorter, ard, arn, exact))
+				else ({ in: h, out: w } = findAspectRes(shorter, arn, ard, exact))
 			}
-			if (arn <= ard) {
-				w = Math.sqrt(blocksPerFrame * ar)
-				if (x16 === 0) w *= 8; else if (x16 === 2) w *= 16;
-				({ in: w, out: h } = findAspectRes(w, ard, arn, exact))
-				if (resLimit && h > resLimit) {
-					w = resLimit * arn / ard;
-					({ in: w, out: h } = findAspectRes(w, ard, arn, exact))
-				}
-			} else {
-				h = Math.sqrt(blocksPerFrame / ar)
-				if (x16 === 0) h *= 8; else if (x16 === 2) h *= 16;
-				({ in: h, out: w } = findAspectRes(h, arn, ard, exact))
-				if (resLimit && w > resLimit) {
-					h = resLimit * ard / arn;
-					({ in: h, out: w } = findAspectRes(h, arn, ard, exact))
-				}
+
+			// A level counts whole blocks of 16 x 16, so one that's only partly used still takes up a whole one
+			let fits = function () {
+				let round = x16 === 2 ? Math.floor : Math.ceil
+				let blocks = round(w / perBlock) * round(h / perBlock)
+				return blocks <= calcBlocks(level, fpsn, fpsd) && Math.max(w, h) <= longest
 			}
+
+			// With decimals, rounding down can leave room for a step more
+			let shorter = Math.sqrt(blocksPerFrame * Math.min(arn, ard) / Math.max(arn, ard)) * perBlock
+			setSize(exact ? shorter : shorter + 1)
+			while (!fits()) setSize(Math.min(w, h) - 1)
 
 			if (x16 === 0) {
 				w *= 2
@@ -174,9 +186,13 @@
 			max = Math.min(max, rateLimit)
 			buf = Math.min(buf, rateLimit)
 
+			let across = Math.ceil(w / 16)
+			let down = Math.ceil(h / 16)
+
 			let result = {}
 			result.width = w
 			result.height = h
+			result.level = findLevel(across * down, Math.max(across, down), fpsn, fpsd)
 			result.blocksPerFrame = blocksPerFrame
 			result.rateLimit = rateLimit
 			result.rate = rate
@@ -354,20 +370,12 @@
 		let limits = [9, 11, 15, 17]
 		let limitLabels = ['1K', '2K', '4K', '8K']
 
-		let findLevel = function (levelsAll, maxLevel, rate) {
-			for (let i = maxLevel - 1; i >= 0; i--) {
-				let level = levelsAll[i]
-				if (level.rate < rate) return levels[i + 1]
-			}
-			return levels[maxLevel]
-		}
-
 		let displayLevel = function (level, result, resultPrev) {
 			let output = ''
 			output += (result.width + ' x ' + result.height)
 			if (resultPrev && resultPrev.rate > 0) output += (' (' + Math.round(result.rate / resultPrev.rate * 100) / 100 + 'x)')
 			output += ('<br/>')
-			output += ('Level ' + level + ', Max: ' + (Math.round(result.rateLimit / 1000 / 1000 * 100) / 100) + ' Mb')
+			output += ('Level ' + levels[level] + ', Max: ' + (Math.round(rates[level] / 1000 * 100) / 100) + ' Mb')
 			output += ('<br/>')
 			output += ('Rate: ' + Math.round(result.rate / 1000 / 1000 * 100) / 100 + ' Mb')
 			output += ('<br/>')
@@ -428,7 +436,7 @@
 					let blocksPerFrame = calcBlocks(i, fpsn, fpsd)
 					let rateLimit = rates[i] * 1000
 					let level = calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit)
-					output += displayLevel(levels[i], level)
+					output += displayLevel(i, level)
 				}
 				output += ('<hr>')
 				display.innerHTML = output
@@ -477,7 +485,7 @@
 						return calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, result.rateLimit, cap)
 					}
 					let showCalc = function (result, halfResult) {
-						output += displayLevel(findLevel(levelsAll, limit, result.rate), result, halfResult)
+						output += displayLevel(result.level, result, halfResult)
 					}
 					if (i === lower) {
 						const stack = []
@@ -512,7 +520,7 @@
 
 				output += ('<b>' + limitLabels[i] + '</b>')
 				output += ('<br/>')
-				output += displayLevel(levels[limit], result, resultPrev)
+				output += displayLevel(result.level, result, resultPrev)
 
 				if (mode360) {
 					i = res + 1;
@@ -520,7 +528,7 @@
 					result = levelsAll[limit];
 					output += ('<b>' + limitLabels[i] + '</b>')
 					output += ('<br/>')
-					output += displayLevel(levels[limit], result, resultPrev)
+					output += displayLevel(result.level, result, resultPrev)
 					break;
 				}
 
