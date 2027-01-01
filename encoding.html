@@ -8,7 +8,8 @@
 <body>
 	<script type='text/javascript'>
 
-		let dev = (window.location.search === '?dev')
+		// 360 mode has just the usual sizes for 360 video. With it off there is every option, for video of any shape.
+		let mode360 = true
 
 		let levels = [
 			'1',
@@ -267,127 +268,76 @@
 			return input
 		}
 
+		let input_mode = createCheckInput('input_mode', mode360)
+		let label_mode = document.createElement('label')
+		label_mode.append(input_mode, makeText(' 360 mode'))
+		addInContainer(label_mode)
+
 		let input_fpsn = createTextInput('input_fpsn', 5)
 		input_fpsn.style.textAlign = 'right'
 		let input_fpsd = createTextInput('input_fpsd', 4)
-		if (dev) {
-			let input_fps = createSelectInput('input_fps', 4, ['Custom', '23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
-			addInContainer(makeText('FPS '), input_fps, input_fpsn, makeText('/'), input_fpsd)
-			input_fps.onchange = function () {
-				let sel = getter.input_fps()
-				if (sel === 0) {
-					input_fpsn.disabled = false
-					input_fpsd.disabled = false
-				} else {
-					input_fpsn.disabled = true
-					input_fpsd.disabled = true
-				}
-				switch (sel) {
-					case 0: input_fpsn.value = ''; input_fpsd.value = ''; break
-					case 1: input_fpsn.value = 24000; input_fpsd.value = 1001; break
-					case 2: input_fpsn.value = 24; input_fpsd.value = 1; break
-					case 3: input_fpsn.value = 25; input_fpsd.value = 1; break
-					case 4: input_fpsn.value = 30000; input_fpsd.value = 1001; break
-					case 5: input_fpsn.value = 30; input_fpsd.value = 1; break
-					case 6: input_fpsn.value = 48; input_fpsd.value = 1; break
-					case 7: input_fpsn.value = 50; input_fpsd.value = 1; break
-					case 8: input_fpsn.value = 60000; input_fpsd.value = 1001; break
-					case 9: input_fpsn.value = 60; input_fpsd.value = 1; break
-				}
+		let input_fps = createSelectInput('input_fps', 4, ['Custom', '23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
+		let fps_custom = input_fps.options[0]
+		let fps_fields = document.createElement('span')
+		fps_fields.append(input_fpsn, makeText('/'), input_fpsd)
+		addInContainer(makeText('FPS '), input_fps, fps_fields)
+		input_fps.oninput = function () {
+			let sel = getter.input_fps()
+			if (sel === 0) {
+				input_fpsn.disabled = false
+				input_fpsd.disabled = false
+			} else {
+				input_fpsn.disabled = true
+				input_fpsd.disabled = true
 			}
-			input_fps.onchange()
-		} else {
-			let input_fps = createSelectInput('input_fps', 3, ['23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60'])
-			input_fpsn.style.display = 'none'
-			input_fpsd.style.display = 'none'
-			addInContainer(makeText('FPS '), input_fps)
-
-			const onchangeFunction = function () {
-				let sel = getter.input_fps()
-				switch (sel) {
-					case 0: input_fpsn.value = 24000; input_fpsd.value = 1001; break
-					case 1: input_fpsn.value = 24; input_fpsd.value = 1; break
-					case 2: input_fpsn.value = 25; input_fpsd.value = 1; break
-					case 3: input_fpsn.value = 30000; input_fpsd.value = 1001; break
-					case 4: input_fpsn.value = 30; input_fpsd.value = 1; break
-					case 5: input_fpsn.value = 48; input_fpsd.value = 1; break
-					case 6: input_fpsn.value = 50; input_fpsd.value = 1; break
-					case 7: input_fpsn.value = 60000; input_fpsd.value = 1001; break
-					case 8: input_fpsn.value = 60; input_fpsd.value = 1; break
-				}
+			switch (sel) {
+				// Custom starts from the numbers of the choice before it
+				case 1: input_fpsn.value = 24000; input_fpsd.value = 1001; break
+				case 2: input_fpsn.value = 24; input_fpsd.value = 1; break
+				case 3: input_fpsn.value = 25; input_fpsd.value = 1; break
+				case 4: input_fpsn.value = 30000; input_fpsd.value = 1001; break
+				case 5: input_fpsn.value = 30; input_fpsd.value = 1; break
+				case 6: input_fpsn.value = 48; input_fpsd.value = 1; break
+				case 7: input_fpsn.value = 50; input_fpsd.value = 1; break
+				case 8: input_fpsn.value = 60000; input_fpsd.value = 1001; break
+				case 9: input_fpsn.value = 60; input_fpsd.value = 1; break
 			}
-			input_fps.onchange = function () {
-				onchangeFunction();
-				populate();
-			}
-			onchangeFunction();
 		}
+
+		let row_360 = addInContainer(makeText('Format '), createSelectInput('input_360', 0, ['Mono', 'Stereo']))
 
 		let input_arn = createTextInput('input_arn', 2)
 		input_arn.style.textAlign = 'right'
 		let input_ard = createTextInput('input_ard', 2)
-		if (dev) {
-			// let input_ar = createSelectInput("input_ar", 1, ["Custom", "Mono", "Stereo", "Mono/Stereo", "More Mono", "More Stereo"]);
-			let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Mono', 'Stereo', 'Mix'])
-			addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
-			input_ar.onchange = function () {
-				let sel = getter.input_ar()
-				if (sel === 0) {
-					input_arn.disabled = false
-					input_ard.disabled = false
-				} else {
-					input_arn.disabled = true
-					input_ard.disabled = true
-				}
-				switch (sel) {
-					case 0: input_arn.value = ''; input_ard.value = ''; break
-					case 1: input_arn.value = 2; input_ard.value = 1; break
-					case 2: input_arn.value = 1; input_ard.value = 1; break
-					case 3: input_arn.value = 3; input_ard.value = 2; break
-					// case 4: input_arn.value=7; input_ard.value=4; break;
-					// case 5: input_arn.value=5; input_ard.value=4; break;
-				}
+		// let input_ar = createSelectInput("input_ar", 1, ["Custom", "Standard", "Mono", "Stereo", "Mono/Stereo", "More Mono", "More Stereo"]);
+		let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Standard', 'Mono', 'Stereo', 'Mix'])
+		let row_ar = addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
+		input_ar.oninput = function () {
+			let sel = getter.input_ar()
+			if (sel === 0) {
+				input_arn.disabled = false
+				input_ard.disabled = false
+			} else {
+				input_arn.disabled = true
+				input_ard.disabled = true
 			}
-			input_ar.onchange()
-		} else {
-			let input_ar = createSelectInput('input_ar', 0, ['Mono', 'Stereo'])
-			input_arn.style.display = 'none'
-			input_ard.style.display = 'none'
-			addInContainer(makeText('Format '), input_ar)
-			const onchangeFunction = function () {
-				let sel = getter.input_ar()
-				switch (sel) {
-					case 0: input_arn.value = 2; input_ard.value = 1; break
-					case 1: input_arn.value = 1; input_ard.value = 1; break
-				}
+			switch (sel) {
+				// Custom starts from the numbers of the choice before it
+				case 1: input_arn.value = 16; input_ard.value = 9; break
+				case 2: input_arn.value = 2; input_ard.value = 1; break
+				case 3: input_arn.value = 1; input_ard.value = 1; break
+				case 4: input_arn.value = 3; input_ard.value = 2; break
+				// case 5: input_arn.value=7; input_ard.value=4; break;
+				// case 6: input_arn.value=5; input_ard.value=4; break;
 			}
-			input_ar.onchange = function () {
-				onchangeFunction();
-				populate();
-			}
-			onchangeFunction();
 		}
 
 		let resList = ['1K', '2K', '4K', '8K']
-		if (dev) {
-			addInContainer(makeText('Resolution '), createSelectInput('input_res', 2, resList))
-		}
+		let row_res = addInContainer(makeText('Resolution '), createSelectInput('input_res', 2, resList))
 
-		if (dev) addInContainer(makeText('Format '), createSelectInput('input_format', 1, ['Single', 'Ladder', 'Levels']))
+		let row_format = addInContainer(makeText('Format '), createSelectInput('input_format', 1, ['Single', 'Ladder', 'Levels']))
 
-		if (dev) {
-			addInContainer(makeText('Multiples of 16 '), createSelectInput('input_x16', 0, ['No', 'Fixed Aspect Ratio', 'Adjustable Aspect Ratio']))
-		}
-
-		if (dev) {
-			let input_submit = document.createElement('input')
-			input_submit.setAttribute('type', 'submit')
-			input_submit.setAttribute('value', 'Calculate')
-			input_submit.onclick = function () {
-				populate()
-			}
-			addInContainer(input_submit)
-		}
+		let row_x16 = addInContainer(makeText('Multiples of 16 '), createSelectInput('input_x16', 0, ['No', 'Fixed Aspect Ratio', 'Adjustable Aspect Ratio']))
 
 		let display = addInContainer()
 
@@ -411,7 +361,7 @@
 			output += ('<br/>')
 			output += ('Rate: ' + Math.round(result.rate / 1000 / 1000 * 100) / 100 + ' Mb')
 			output += ('<br/>')
-			if (dev) {
+			if (!mode360) {
 				output += ('Max: ' + Math.round(result.max / 1000 / 1000 * 100) / 100 + ' Mb')
 				output += ('<br/>')
 				output += ('Buffer: ' + Math.round(result.buf / 1000 / 1000 * 100) / 100 + ' Mb')
@@ -426,12 +376,19 @@
 
 			let arn = parseInt(getter.input_arn()) || 1
 			let ard = parseInt(getter.input_ard()) || 1
-			let x16 = dev ? getter.input_x16() : (getter.input_ar() > 0 ? 1 : 0)
+			let x16 = getter.input_x16()
+			if (mode360) {
+				// Mono is 2:1, and stereo is square in multiples of 16
+				let stereo = getter.input_360() === 1
+				arn = stereo ? 1 : 2
+				ard = 1
+				x16 = stereo ? 1 : 0
+			}
 
 			let output = ''
 
 			output += ('<br/>')
-			if (dev) {
+			if (!mode360) {
 				const fps = (fpsd === 1) ? fpsn : Math.round(fpsn / fpsd * 100) / 100
 				output += (fps + ' FPS')
 				output += ('<br/>')
@@ -440,8 +397,8 @@
 				output += ('<br/>')
 			}
 
-			let res = dev ? getter.input_res() : 1;
-			let ladder = dev ? getter.input_format() : 0;
+			let res = mode360 ? 1 : getter.input_res();
+			let ladder = mode360 ? 0 : getter.input_format();
 
 			let upperAll = limits[res]
 			if (ladder === 2) {
@@ -470,7 +427,7 @@
 				let blocksPerFrame = calcBlocks(i, fpsn, fpsd)
 				let rateLimit = rates[i] * 1000
 				levelsAll[i] = calc(blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, cap)
-				if (!dev) {
+				if (mode360) {
 					i = limits[2];
 					blocksPerFrame = calcBlocks(i, fpsn, fpsd)
 					let rateLimit = rates[i] * 1000
@@ -538,7 +495,7 @@
 				output += ('<br/>')
 				output += displayLevel(levels[limit], result, resultPrev)
 
-				if (!dev) {
+				if (mode360) {
 					i = res + 1;
 					limit = limits[i]
 					result = levelsAll[limit];
@@ -554,8 +511,38 @@
 			display.innerHTML = output
 		}
 
-		if (!dev) {
-			populate();
+		// Any change shows its results straight away. It gets here after the control's own handler has run.
+		document.body.oninput = populate
+
+		// The modes share the frame rate, and each keeps its other choices for when you come back to it
+		input_mode.oninput = function () {
+			mode360 = input_mode.checked
+
+			row_360.hidden = !mode360
+			let others = [fps_fields, row_ar, row_res, row_format, row_x16]
+			others.forEach(function (part) {
+				part.hidden = mode360
+			})
+
+			// 360 mode has no custom frame rate, so one that was set goes back to 29.97
+			if (mode360) {
+				if (getter.input_fps() === 0) {
+					input_fps.value = 4
+					input_fps.oninput()
+				}
+				fps_custom.remove()
+			} else if (!fps_custom.parentNode) {
+				input_fps.prepend(fps_custom)
+			}
+		}
+
+		// Sets the page out from its controls each time it's shown. A browser can bring back earlier choices when you
+		// return to the page, and doing this any sooner would lose the custom ones.
+		window.onpageshow = function () {
+			input_mode.oninput()
+			input_fps.oninput()
+			input_ar.oninput()
+			populate()
 		}
 
 	</script>

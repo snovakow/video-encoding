@@ -52,7 +52,7 @@ H.265 and VP9 need only about 50 to 75% of the bitrate H.264 does, so it's worth
 
 ## Using encoding.html
 
-Open `encoding.html` in a browser. It gives a 2K and a 4K frame for 360° video at the frame rate you choose, with the level and bitrate for each. Add `?dev` to the address for every option: other shapes and frame rates, from 1K to 8K, and a list of what every level allows.
+Open `encoding.html` in a browser. It starts in 360 mode, which gives a 2K and a 4K frame for 360° video at the frame rate you choose, with the level and bitrate for each. Untick **360 mode** for standard video and every option: other shapes and frame rates, from 1K to 8K, and a list of what every level allows.
 
 ## Sizes, levels and bitrates
 
