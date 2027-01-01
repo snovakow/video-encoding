@@ -109,10 +109,18 @@
 			return Math.min(blocksPerFrame, sizes[level])
 		}
 
-		let findAspectRes = function (dimIn, armul, ardiv) {
+		// The largest size with this shape, with one side up to dimIn. Decimals seldom make the other side a whole number,
+		// so it's rounded down unless the shape has to be exact.
+		let findAspectRes = function (dimIn, armul, ardiv, exact) {
 			let dimOut = 0
 			for (dimIn = Math.floor(dimIn); dimIn >= 0; dimIn--) {
 				dimOut = dimIn * armul / ardiv
+
+				// Decimals can also leave what should be a whole number a hair off it
+				let whole = Math.round(dimOut)
+				if (Math.abs(dimOut - whole) < 1e-6) dimOut = whole
+				else if (!exact) dimOut = Math.floor(dimOut)
+
 				if (dimOut === Math.floor(dimOut)) break
 			}
 			return {
@@ -123,6 +131,7 @@
 		let calc = function (blocksPerFrame, fpsn, fpsd, arn, ard, x16, rateLimit, resLimit) {
 			let w, h
 			let ar = arn / ard
+			let exact = x16 === 1 || (Number.isInteger(arn) && Number.isInteger(ard))
 
 			if (resLimit) {
 				if (x16 === 0) resLimit /= 2; else if (x16 === 1) resLimit /= 16
@@ -130,18 +139,18 @@
 			if (arn <= ard) {
 				w = Math.sqrt(blocksPerFrame * ar)
 				if (x16 === 0) w *= 8; else if (x16 === 2) w *= 16;
-				({ in: w, out: h } = findAspectRes(w, ard, arn))
+				({ in: w, out: h } = findAspectRes(w, ard, arn, exact))
 				if (resLimit && h > resLimit) {
 					w = resLimit * arn / ard;
-					({ in: w, out: h } = findAspectRes(w, ard, arn))
+					({ in: w, out: h } = findAspectRes(w, ard, arn, exact))
 				}
 			} else {
 				h = Math.sqrt(blocksPerFrame / ar)
 				if (x16 === 0) h *= 8; else if (x16 === 2) h *= 16;
-				({ in: h, out: w } = findAspectRes(h, arn, ard))
+				({ in: h, out: w } = findAspectRes(h, arn, ard, exact))
 				if (resLimit && w > resLimit) {
 					h = resLimit * ard / arn;
-					({ in: h, out: w } = findAspectRes(h, arn, ard))
+					({ in: h, out: w } = findAspectRes(h, arn, ard, exact))
 				}
 			}
 
@@ -225,6 +234,7 @@
 			return document.createTextNode(text)
 		}
 
+		// Takes a number above 0, with decimals or without. Anything else marks the box and counts as 0.
 		let createTextInput = function (id, size, value) {
 			let input = document.createElement('input')
 			input.setAttribute('type', 'text')
@@ -233,7 +243,11 @@
 			if (value !== undefined) input.setAttribute('value', value)
 
 			getter[id] = function () {
-				return input.value
+				let number = Number(input.value)
+				let valid = number > 0 && number < Infinity
+				input.style.outline = valid ? '' : '2px solid red'
+				input.style.outlineOffset = valid ? '' : '-2px'
+				return valid ? number : 0
 			}
 			return input
 		}
@@ -306,9 +320,9 @@
 
 		let row_360 = addInContainer(makeText('Format '), createSelectInput('input_360', 0, ['Mono', 'Stereo']))
 
-		let input_arn = createTextInput('input_arn', 2)
+		let input_arn = createTextInput('input_arn', 4)
 		input_arn.style.textAlign = 'right'
-		let input_ard = createTextInput('input_ard', 2)
+		let input_ard = createTextInput('input_ard', 4)
 		let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Standard', 'Mono', 'Stereo'])
 		let row_ar = addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
 		input_ar.oninput = function () {
@@ -367,11 +381,11 @@
 			return output
 		}
 		let populate = function () {
-			let fpsn = parseInt(getter.input_fpsn()) || 1
-			let fpsd = parseInt(getter.input_fpsd()) || 1
+			let fpsn = getter.input_fpsn()
+			let fpsd = getter.input_fpsd()
 
-			let arn = parseInt(getter.input_arn()) || 1
-			let ard = parseInt(getter.input_ard()) || 1
+			let arn = getter.input_arn()
+			let ard = getter.input_ard()
 			let x16 = getter.input_x16()
 			if (mode360) {
 				// Mono is 2:1, and stereo is square in multiples of 16
@@ -379,6 +393,15 @@
 				arn = stereo ? 1 : 2
 				ard = 1
 				x16 = stereo ? 1 : 0
+			}
+
+			// A bad number gets a note of what's needed, not results for a number nobody typed
+			let needs = ''
+			if (!fpsn || !fpsd) needs += ('FPS needs a number above 0' + '<br/>')
+			if (!arn || !ard) needs += ('Aspect Ratio needs a number above 0' + '<br/>')
+			if (needs) {
+				display.innerHTML = '<br/>' + needs
+				return
 			}
 
 			let output = ''
