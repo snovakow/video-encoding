@@ -70,9 +70,9 @@ display_help() {
     echo "                  ${AR_SAME} : Retain input video dimensions."
     echo "   -crf <number>"
     echo "              Enable and set the x264 crf value:"
-    echo "                  x265 default=28, lossless=24"
+    echo "                  x265 default=28, for about the quality of 23 with x264"
     echo "                  VP9 range=0-63, recommended 15-35, 31 recommended for 2K"
-    echo "                  +/-6 is about double/half original bitrate"
+    echo "                  +/-6 is about half/double the bitrate"
     echo "                      Range: 0–51"
     echo "                      Sane Range: 17–28"
     echo "                      Default: 23"
@@ -120,8 +120,8 @@ display_help() {
     echo "                  z | zerolatency  (good for fast encoding and low-latency streaming)"
     echo "   -r | --resolutions <numbers>"
     echo "              Output resolution widths, space delimited."
-    echo "                  Use 'o' or 'original' to inidicate input video width."
-    echo "                  Use 'c' or 'copy' to inidicate input video width and height."
+    echo "                  Use 'o' or 'original' to indicate input video width."
+    echo "                  Use 'c' or 'copy' to indicate input video width and height."
     echo "                  Default Mono: \"${resolutions_mono2}\", hls=\"${resolutions_mono}\""
     echo "                  Default Stereo: \"${resolutions_stereo2}\", hls=\"${resolutions_stereo}\""
     echo "   -full      Add the input resolution to the resolution list."
@@ -132,7 +132,7 @@ display_help() {
     echo "   -time <number>"
     echo "              Encode time in seconds."
     echo
-    exit 1
+    exit ${1:-1}
 }
 
 # A file name or a path as it goes into a command, which Bash reads again to run it. Anything in a name that Bash would
@@ -200,7 +200,7 @@ resolutions=""
 while [ $# -gt 0 ]
 do
     case "$1" in
-        -\?|-h|-help|--help) display_help; ;;
+        -\?|-h|-help|--help) display_help 0; ;;
         -e|--encode) do_encode=true; ;;
         -log) executeCommands=false; ;;
         -basename) namePrefix="$2"; shift;;
@@ -335,13 +335,7 @@ if [[ ! -z $aspectMode ]]; then
 fi
 
 echo
-if [[ $aspectMode = $AR_CONVERT ]]; then
-    cropFilter=$cropFilterDef
-    echo "Processing top-bottom stereo video cropped to mono"
-fi
-if [[ $aspectMode = $AR_STEREO ]]; then
-    echo "Processing top-bottom stereo video"
-fi
+if [[ $aspectMode = $AR_CONVERT ]]; then cropFilter=$cropFilterDef; fi
 
 echo "Encode video = "$do_encode
 
@@ -862,8 +856,8 @@ if [[ $do_stream = true ]]; then
     for (( i=0; i<dataLength; i++ )); do
         width=${widths[$i]}
         height=${heights[$i]}
-        if [[ $executeCommands = true ]]; then rm "$output"/"${namePrefix}${width}x${height}"/*; fi
-        if [[ $executeCommands = true ]]; then mkdir "$output"/"${namePrefix}${width}x${height}"; fi
+        if [[ $executeCommands = true ]]; then rm -f "$output"/"${namePrefix}${width}x${height}"/*; fi
+        if [[ $executeCommands = true ]]; then mkdir -p "$output"/"${namePrefix}${width}x${height}"; fi
 
         command=$base
         if [[ $do_single = true ]]; then
