@@ -4,6 +4,10 @@
 
 FFmpeg scripts and H.264 level and bitrate settings for encoding and streaming standard, 360° mono and 360° stereo video.
 
+There is a script that encodes a video to a set of sizes, a calculator for the sizes, levels and bitrates, and a guide to the FFmpeg commands and settings behind them. The bitrate targets are for high-quality efficiency: video that looks good, in no more bits than that takes.
+
+This repository is an archive, kept for reference.
+
 The settings cover three kinds of video:
 
 - **Standard** video keeps the shape of its source, such as 16:9.
@@ -78,7 +82,7 @@ An H.264 level caps a video's frame size, the pixels it decodes per second and i
 | 360° stereo | 2048 × 2048 | 5.0 | 5.1 | 9.3 Mbit/s |
 | 360° stereo | 2896 × 2896 | 5.1 | 5.2 | 18.6 Mbit/s |
 
-The levels follow the limits in the H.264 standard, which Wikipedia lists under [Levels](https://en.wikipedia.org/wiki/Advanced_Video_Coding#Levels). The bitrates follow three rules:
+The levels follow the limits in the H.264 standard, which Wikipedia lists under [Levels](https://en.wikipedia.org/wiki/Advanced_Video_Coding#Levels). The bitrates are targets for high-quality efficiency, and follow three rules:
 
 - **Average:** width × height × 2.22 bits per second at 30 fps (exactly, 1000 ÷ 450), and in proportion at other frame rates, so twice that at 60 fps.
 - **Maximum:** 1.5 times the average.
@@ -123,9 +127,21 @@ The segments here are 6 seconds long and each one starts on a keyframe, so the t
 -force_key_frames "expr:gte(t,n_forced*2)"
 ```
 
-Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator` writes the playlist that ties the sizes together.
+Apple's `mediafilesegmenter` then cuts the segments, and `variantplaylistcreator` writes the playlist that ties the sizes together. `encode.sh -hls` runs both.
+
+FFmpeg can also do this step, without Apple's tools. For two H.264 sizes with sound, made by `encode.sh` with `-key 2`, this writes the segments and a playlist for both, `stream/variant.m3u8`:
+
+```sh
+ffmpeg -i output/1280x720.mp4 -i output/1920x1080.mp4 -map 0 -map 1 -c copy \
+  -f hls -hls_time 6 -hls_playlist_type vod -master_pl_name variant.m3u8 \
+  -var_stream_map "v:0,a:0 v:1,a:1" stream/%v/prog_index.m3u8
+```
+
+H.265 needs `-hls_segment_type fmp4` as well. FFmpeg doesn't make the playlists of keyframes that Apple's tools do, which Apple's players use to show the picture while seeking.
 
 ## Requirements
 
 - **FFmpeg**, built with x264, with x265 for H.265, and with libvpx and libopus for VP9. On a Mac, [MacPorts](https://www.macports.org) installs it with all of them: `sudo port install ffmpeg`.
-- **Apple's HTTP Live Streaming tools**, for the streaming step only. They come from [Apple's developer site](https://developer.apple.com/streaming/), and the current release needs macOS 26 or later.
+- **Apple's HTTP Live Streaming tools**, for `encode.sh -hls` only. They come from [Apple's developer site](https://developer.apple.com/streaming/), and version 2.0.284 needs macOS 26 or later.
+
+Last tested in January 2027 on macOS 12, with FFmpeg 9.1, x264 core 165, x265 4.2 and libvpx 1.17. Apple's tools don't run there, so `-hls` was only tested with stand-ins for them.
