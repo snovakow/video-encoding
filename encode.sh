@@ -135,6 +135,12 @@ display_help() {
     exit 1
 }
 
+# A file name or a path as it goes into a command, which Bash reads again to run it. Anything in a name that Bash would
+# act on is escaped.
+quote() {
+    printf %q "$1"
+}
+
 ffmpeg="ffmpeg"
 ffprobe="ffprobe"
 mediafilesegmenter="mediafilesegmenter"
@@ -667,15 +673,15 @@ if [[ $do_encode = true ]]; then
 	elif [[ "$vcodec" = "libvpx-vp9" ]]; then
 		codecProfile="0" # For HDR, a profile or 2 or 3 is required.
 	fi
-    # Codec parameters are split at colons and have quotes of their own, so a path in them has both escaped
-    paramPath=$(echo "$videoOut" | sed "s/[':]/\\\\&/g")
+    # Codec parameters are split at colons and have quotes and escapes of their own, so a path in them has these escaped
+    paramPath=$(echo "$videoOut" | sed "s/[\\\\':]/\\\\&/g")
 
     # x264 scales one first pass to every size, so they all share a log. It's named here because the log
     # FFmpeg would name has a number in it, which isn't the same in the second pass for any size but the first.
     # The pass is left to FFmpeg's own option, as only that has x264 run its fast first pass.
-    passParam="-x264-params stats=\"${paramPath}/x264_2pass.log\" -pass "
+    passParam="-x264-params stats=$(quote "${paramPath}/x264_2pass.log") -pass "
 
-    command="\"${ffmpeg}\" -i \"${video}\""
+    command="$(quote "$ffmpeg") -i $(quote "$video")"
     command264_1=$command
     command264_2=$command
     commandVP9=""
@@ -716,12 +722,12 @@ if [[ $do_encode = true ]]; then
             if (( height >= 720 )); then speed=2; fi
 
             echo $width "x" $height": ${rateParam} audio=${bitrateAudio}k"
-            command="\"${ffmpeg}\" -i \"${video}\" -y ${time}${frameRate}${forceKeyFrames}${filter} -pix_fmt yuv420p"
+            command="$(quote "$ffmpeg") -i $(quote "$video") -y ${time}${frameRate}${forceKeyFrames}${filter} -pix_fmt yuv420p"
             command="$command -c:v ${vcodec} -profile:v ${codecProfile} ${rateParam} -g 240"
-            command="$command -passlogfile \"${videoOut}/vp9_2pass_${width}x${height}\" -pass"
+            command="$command -passlogfile $(quote "${videoOut}/vp9_2pass_${width}x${height}") -pass"
             if [[ ! -z $commandVP9 ]]; then commandVP9="$commandVP9 && "; fi
             commandVP9="${commandVP9}$command 1 -cpu-used 4 -an -f webm -hide_banner /dev/null && $command 2 -cpu-used ${speed}"
-            commandVP9="$commandVP9 -c:a ${acodec} -b:a ${bitrateAudio}k -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.webm\""
+            commandVP9="$commandVP9 -c:a ${acodec} -b:a ${bitrateAudio}k -hide_banner $(quote "${videoOut}/${namePrefix}${width}x${height}.webm")"
             continue
         fi
 
@@ -744,7 +750,7 @@ if [[ $do_encode = true ]]; then
             # Apple's players only take H.265 with this tag, and it has a first pass for each size.
             codecParam="-profile:v ${codecProfile} -tag:v hvc1"
             levelStr=""
-            passParam="-x265-params stats=\"${paramPath}/x265_2pass_${width}x${height}\":pass="
+            passParam="-x265-params stats=$(quote "${paramPath}/x265_2pass_${width}x${height}"):pass="
         else
             level=$(findLevel $width $height $maxrate $bufsize)
             codecParam="-profile:v ${codecProfile} -level ${level}"
@@ -767,13 +773,13 @@ if [[ $do_encode = true ]]; then
             if [[ "$vcodec" = "libx265" ]] || (( i == (dataLength-1)/2 )); then
               command264_1="$command264_1 $command -an -f mp4 ${rateParam}1 -hide_banner /dev/null"
             fi
-            command264_2="$command264_2 $command -c:a ${acodec} -b:a ${bitrateAudio}k ${rateParam}2 -hide_banner \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
+            command264_2="$command264_2 $command -c:a ${acodec} -b:a ${bitrateAudio}k ${rateParam}2 -hide_banner $(quote "${videoOut}/${namePrefix}${width}x${height}.mp4")"
         else
             echo $width "x" $height": ${rateStr}audio=${bitrateAudio}k${levelStr}"
             command="$command -y ${time}${frameRate}${tuneFlag}${presetFlag}-movflags faststart"
             command="$command ${forceKeyFrames}${rateParam}${codecParam}"
             command="$command ${filter} -c:a ${acodec} -b:a ${bitrateAudio}k -pix_fmt yuv420p -c:v ${vcodec} -crf $crf -hide_banner"
-            command="$command \"${videoOut}/${namePrefix}${width}x${height}.mp4\""
+            command="$command $(quote "${videoOut}/${namePrefix}${width}x${height}.mp4")"
         fi
     done
 
@@ -783,8 +789,8 @@ if [[ $do_encode = true ]]; then
     elif [ $crfEn = false ]; then
         command="$command264_1 && $command264_2"
     fi
-    echo $command
-    if [[ $executeCommands = true ]]; then echo; eval $command; fi
+    echo "$command"
+    if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
 
     if [[ $do_keep = false && ( $crfEn = false || "$vcodec" = "libvpx-vp9" ) ]]; then
         if [[ $executeCommands = true ]]; then 
@@ -800,7 +806,7 @@ if [[ $do_encode = true ]]; then
 
 fi
 
-base="\"${mediafilesegmenter}\" -start-segments-with-iframe -t 6"
+base="$(quote "$mediafilesegmenter") -start-segments-with-iframe -t 6"
 if [[ $do_stream = true ]]; then
     echo
     if [[ $executeCommands = true ]]; then mkdir -p "$output"; fi
@@ -819,9 +825,9 @@ if [[ $do_stream = true ]]; then
 		fi
 
         outputName=${videoOut}/${namePrefix}${width}x${height}
-        command="$command -f \"$output/${namePrefix}${width}x${height}\" \"${outputName}.mp4\""
-        echo $command
-        if [[ $executeCommands = true ]]; then echo; eval $command; fi
+        command="$command -f $(quote "$output/${namePrefix}${width}x${height}") $(quote "${outputName}.mp4")"
+        echo "$command"
+        if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
     done
 fi
 
@@ -832,33 +838,33 @@ else
 fi
 
 if [[ $do_stream = true ]]; then
-    commandBase="\"${variantplaylistcreator}\" -o "
+    commandBase="$(quote "$variantplaylistcreator") -o "
 
     limit2K=false
-    command="$commandBase\"${output}/${namePrefix}variant.m3u8\""
+    command="$commandBase$(quote "${output}/${namePrefix}variant.m3u8")"
     for (( i=0; i<dataLength; i++ )); do
         width=${widths[$i]}
         height=${heights[$i]}
-        command="$command \"${namePrefix}${width}x${height}/prog_index.m3u8\" \"$videoOut/${namePrefix}${width}x${height}.plist\""
-		command="$command -iframe-url \"${namePrefix}${width}x${height}/iframe_index.m3u8\""
+        command="$command $(quote "${namePrefix}${width}x${height}/prog_index.m3u8") $(quote "$videoOut/${namePrefix}${width}x${height}.plist")"
+		command="$command -iframe-url $(quote "${namePrefix}${width}x${height}/iframe_index.m3u8")"
         if [ "$do_2k" = true ] && (( width*height > limit2K_val )); then limit2K=true; fi
     done
     echo
-    echo $command
-    if [[ $executeCommands = true ]]; then echo; eval $command; fi
+    echo "$command"
+    if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
 
     if [[ $limit2K = true ]]; then
-        command="$commandBase\"${output}/${namePrefix}variant2K.m3u8\""
+        command="$commandBase$(quote "${output}/${namePrefix}variant2K.m3u8")"
         for (( i=0; i<dataLength; i++ )); do
             width=${widths[$i]}
 	        height=${heights[$i]}
             if (( width*height <= limit2K_val )); then
-                command="$command \"${namePrefix}${width}x${height}/prog_index.m3u8\" \"$videoOut/${namePrefix}${width}x${height}.plist\""
-                command="$command -iframe-url \"${namePrefix}${width}x${height}/iframe_index.m3u8\""
+                command="$command $(quote "${namePrefix}${width}x${height}/prog_index.m3u8") $(quote "$videoOut/${namePrefix}${width}x${height}.plist")"
+                command="$command -iframe-url $(quote "${namePrefix}${width}x${height}/iframe_index.m3u8")"
             fi
         done
-        echo $command
-        if [[ $executeCommands = true ]]; then echo; eval $command; fi
+        echo "$command"
+        if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
     fi
 
     # mediafilesegmenter leaves a plist beside each video. Any others in the folder aren't this script's to delete.
