@@ -79,18 +79,18 @@ display_help() {
     echo "                      Lossless: 0"
     echo "                      Visually Lossless: 17-18"
     echo "   -b | --bitrate <number>"
-    echo "              Bitrate, multiple of width x height x fps/30."
+    echo "              Bitrate, multiple of width x height x fps/30, as a number or as n/d."
     echo "              Not relevant for crf encoding, unless VP9 encoding, or as a baseline for default bufsize or maxrate."
     echo "              With VP9 CRF encoding, it sets the max rate, '0' sets no max rate."
     echo "              Default: 2.22 (1000/450)"
     echo "   -bs | --bufsize <number>"
-    echo "              Buffer size, multiple of width x height x fps/30."
+    echo "              Buffer size, multiple of width x height x fps/30, as a number or as n/d."
     echo "              Not relevant for VP9 CRF encoding."
     echo "              Use 'x' to not set a bufsize."
     echo "              Recommended: 1-2s"
     echo "              Default: 2s (With default bitrate, 1000/225=4.44)"
     echo "   -bx | --maxrate <number>"
-    echo "              Maximum bitrate, multiple of width x height x fps/30."
+    echo "              Maximum bitrate, multiple of width x height x fps/30, as a number or as n/d."
     echo "              Only relevant with bufsize."
     echo "              Not relevant for VP9 CRF encoding."
     echo "              Recommended 110-150% of bitrate, 200% is acceptable."
@@ -364,6 +364,18 @@ fi
 if [[ $do_encode = true && $crfEn = true ]]; then
     echo "CRF = "$crf
 fi
+
+# Bash works in whole numbers, so a bitrate of 2.5 becomes 25/10
+for name in bitrateScale maxrateScale bufsizeScale; do
+    scale=${!name}
+    if [[ $scale =~ ^([0-9]*)\.([0-9]+)$ ]]; then
+        printf -v $name %s "$((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]}))/1${BASH_REMATCH[2]//?/0}"
+    elif [[ ! -z $scale && ! $scale =~ ^[0-9]+(/[1-9][0-9]*)?$ && "$name $scale" != "bufsizeScale x" ]]; then
+        echo
+        echo "Invalid ${name%Scale}: $scale"
+        display_help
+    fi
+done
 
 if [[ $do_encode = true ]]; then
     crfNote="only used to calculate default maxrate and bufsize"

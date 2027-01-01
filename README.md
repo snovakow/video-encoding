@@ -43,7 +43,7 @@ The settings cover three kinds of video:
 
 Add `-log` to print the commands without running them. `./encode.sh -h` lists every option.
 
-`-b` sets the bitrate as a multiple of width × height at 30 fps, in whole numbers or a fraction, and it scales with the frame rate from there. It is 1000/450 unless you change it, which is 2.22.
+`-b` sets the bitrate as a multiple of width × height at 30 fps, as a number or a fraction, and it scales with the frame rate from there. It is 1000/450 unless you change it, which is 2.22.
 
 H.265 and VP9 need only about 50 to 75% of the bitrate H.264 does, so it's worth lowering for them: `-b 3/2` is about two thirds of the usual.
 
