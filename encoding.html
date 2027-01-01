@@ -309,8 +309,7 @@
 		let input_arn = createTextInput('input_arn', 2)
 		input_arn.style.textAlign = 'right'
 		let input_ard = createTextInput('input_ard', 2)
-		// let input_ar = createSelectInput("input_ar", 1, ["Custom", "Standard", "Mono", "Stereo", "Mono/Stereo", "More Mono", "More Stereo"]);
-		let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Standard', 'Mono', 'Stereo', 'Mix'])
+		let input_ar = createSelectInput('input_ar', 1, ['Custom', 'Standard', 'Mono', 'Stereo'])
 		let row_ar = addInContainer(makeText('Aspect Ratio '), input_ar, input_arn, makeText(':'), input_ard)
 		input_ar.oninput = function () {
 			let sel = getter.input_ar()
@@ -326,9 +325,6 @@
 				case 1: input_arn.value = 16; input_ard.value = 9; break
 				case 2: input_arn.value = 2; input_ard.value = 1; break
 				case 3: input_arn.value = 1; input_ard.value = 1; break
-				case 4: input_arn.value = 3; input_ard.value = 2; break
-				// case 5: input_arn.value=7; input_ard.value=4; break;
-				// case 6: input_arn.value=5; input_ard.value=4; break;
 			}
 		}
 
