@@ -141,6 +141,13 @@ quote() {
     printf %q "$1"
 }
 
+# Prints a command, and runs it unless it's only to be printed. A failure becomes the script's own exit status.
+status=0
+run() {
+    echo "$1"
+    if [[ $executeCommands = true ]]; then echo; eval "$1" || status=$?; fi
+}
+
 ffmpeg="ffmpeg"
 ffprobe="ffprobe"
 mediafilesegmenter="mediafilesegmenter"
@@ -789,21 +796,25 @@ if [[ $do_encode = true ]]; then
     elif [ $crfEn = false ]; then
         command="$command264_1 && $command264_2"
     fi
-    echo "$command"
-    if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
+    run "$command"
 
     if [[ $do_keep = false && ( $crfEn = false || "$vcodec" = "libvpx-vp9" ) ]]; then
         if [[ $executeCommands = true ]]; then 
 			if [[ "$vcodec" = "libx265" ]]; then
-				rm "${videoOut}"/x265_2pass_*x*;
+				rm -f "${videoOut}"/x265_2pass_*x*
 			elif [[ "$vcodec" = "libvpx-vp9" ]]; then
-				rm "${videoOut}"/vp9_2pass_*x*.log
+				rm -f "${videoOut}"/vp9_2pass_*x*.log
 			else
 				rm -f "${videoOut}"/x264_2pass.log "${videoOut}"/x264_2pass.log.mbtree
 			fi
 		fi
     fi
 
+    if (( status != 0 )); then
+        echo
+        echo "The encode failed."
+        exit $status
+    fi
 fi
 
 base="$(quote "$mediafilesegmenter") -start-segments-with-iframe -t 6"
@@ -826,8 +837,7 @@ if [[ $do_stream = true ]]; then
 
         outputName=${videoOut}/${namePrefix}${width}x${height}
         command="$command -f $(quote "$output/${namePrefix}${width}x${height}") $(quote "${outputName}.mp4")"
-        echo "$command"
-        if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
+        run "$command"
     done
 fi
 
@@ -850,8 +860,7 @@ if [[ $do_stream = true ]]; then
         if [ "$do_2k" = true ] && (( width*height > limit2K_val )); then limit2K=true; fi
     done
     echo
-    echo "$command"
-    if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
+    run "$command"
 
     if [[ $limit2K = true ]]; then
         command="$commandBase$(quote "${output}/${namePrefix}variant2K.m3u8")"
@@ -863,8 +872,7 @@ if [[ $do_stream = true ]]; then
                 command="$command -iframe-url $(quote "${namePrefix}${width}x${height}/iframe_index.m3u8")"
             fi
         done
-        echo "$command"
-        if [[ $executeCommands = true ]]; then echo; eval "$command"; fi
+        run "$command"
     fi
 
     # mediafilesegmenter leaves a plist beside each video. Any others in the folder aren't this script's to delete.
@@ -874,6 +882,8 @@ if [[ $do_stream = true ]]; then
         done
     fi
 fi
+
+exit $status
 
 #https://developers.google.com/media/vp9/settings/vod/#multi-resolution_encoding
 #http://wiki.webmproject.org/adaptive-streaming/instructions-to-playback-adaptive-webm-using-dash
